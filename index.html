@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#050817">
+  <title>双界方阵 · 俄罗斯方块</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="src/engine-core.js"></script>
+  <script defer src="src/story-core.js"></script>
+  <script defer src="src/controller-utils.js"></script>
+  <script defer src="src/mode-core.js"></script>
+  <script defer src="src/score-records.js"></script>
+  <script defer src="src/easter-eggs.js"></script>
+  <script defer src="src/game.js"></script>
+</head>
+<body>
+  <div class="ambient-grid" aria-hidden="true"></div>
+  <main id="menu-screen" class="menu-screen">
+    <section class="menu-panel" aria-labelledby="game-title">
+      <div class="brand-lockup">
+        <svg class="brand-mark" viewBox="0 0 72 72" aria-hidden="true"><path d="M9 9h22v22H9zM33 9h30v14H47v26H33zM9 33h22v30H9zM33 51h30v12H33z" fill="currentColor"/></svg>
+        <div><p class="system-label">TWO MODES / BLOCK 20</p><h1 id="game-title">双界方阵</h1></div>
+      </div>
+      <p class="menu-lead">选择纯粹的经典生存，或进入冬宫救援剧情。</p>
+      <section class="menu-records" aria-label="本机最高纪录">
+        <span>全局最高纪录</span><strong id="global-best-score">0</strong>
+      </section>
+      <p id="storage-warning" class="storage-warning" role="status" hidden>当前浏览器无法保存纪录，本局仍可正常游玩。</p>
+      <div class="world-grid" aria-label="选择模式">
+        <article class="mode-card endless-card">
+          <span class="world-index" aria-hidden="true">01</span>
+          <div class="world-copy"><p class="system-label">CLASSIC SURVIVAL</p><h2>无尽模式</h2><p class="world-description">纯经典规则，持续消行，直到方块顶出。</p><p class="world-best">本机最高分 <strong id="endless-best-score">0</strong></p></div>
+          <button id="endless-mode" class="world-button" type="button"><span>开始无尽模式</span></button>
+        </article>
+        <article class="mode-card story-card">
+          <span class="world-index" aria-hidden="true">02</span>
+          <div class="world-copy"><p class="system-label">PALACE RESCUE</p><h2>剧情模式</h2><p class="world-description">封住冬宫裂缝，协助叶卡捷琳娜二世迎来黎明。</p><p class="world-best">本机最高分 <strong id="story-best-score">0</strong></p></div>
+          <button id="story-mode" class="world-button" type="button"><span>进入剧情模式</span></button>
+        </article>
+      </div>
+      <section class="guinness-card" aria-labelledby="guinness-title">
+        <div><span class="system-label">STATIC CHALLENGE / VERIFIED 2026-07-23</span><h2 id="guinness-title">吉尼斯挑战目标 · NES NTSC</h2></div>
+        <strong class="guinness-target">8,952,432 分</strong>
+        <p>纪录保持者：Andrew “P1xelAndy” Artiaga · 2024 年 1 月 11 日 · 核对日期：2026 年 7 月 23 日</p>
+        <p>NES NTSC 规则与本作不同；此处仅作分数挑战参考。</p>
+        <a href="https://www.guinnessworldrecords.com/world-records/607869-highest-score-on-nes-tetris-ntsc" target="_blank" rel="noopener noreferrer external">查看吉尼斯官方来源（新标签页）</a>
+      </section>
+      <p class="disclaimer">本游戏为架空历史奇幻作品，人物与事件均为虚构演绎。</p>
+    </section>
+  </main>
+  <main id="game-screen" class="game-screen" hidden>
+    <div class="game-layout">
+      <aside class="left-panel" aria-label="游戏标题与键位说明">
+        <div class="mini-brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M3 3h15v15H3zM21 3h16v9H28v16h-7zM3 21h15v16H3zM21 31h16v6H21z" fill="currentColor"/></svg><strong>双界方阵</strong></div>
+        <div class="world-heading"><span class="eyeline">CURRENT MODE</span><h1 id="world-name">无尽模式</h1><p id="best-chapter">经典生存</p></div>
+        <div class="key-guide"><h2>键位指令</h2><dl>
+          <div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>水平移动</dd></div><div><dt><kbd>↑</kbd><kbd>X</kbd></dt><dd>顺时针旋转</dd></div>
+          <div><dt><kbd>↓</kbd></dt><dd>软降</dd></div><div><dt><kbd>SPACE</kbd></dt><dd>硬降</dd></div><div><dt><kbd>P</kbd></dt><dd>暂停 / 继续</dd></div>
+        </dl></div>
+      </aside>
+      <section class="board-column" aria-label="俄罗斯方块棋盘">
+        <div class="board-frame">
+          <canvas id="game-canvas" width="300" height="600" tabindex="0" aria-label="10 列 20 行俄罗斯方块棋盘"></canvas>
+          <div id="pause-overlay" class="pause-overlay" hidden><span>PAUSED</span><strong>游戏已暂停</strong></div>
+          <div id="easter-egg-banner" class="easter-egg-banner" aria-hidden="true" hidden>
+            <span id="easter-egg-title"></span><strong id="easter-egg-detail"></strong>
+          </div>
+          <div id="item-feedback" class="item-feedback" aria-hidden="true" hidden>
+            <strong id="item-feedback-title"></strong><span id="item-feedback-detail"></span>
+          </div>
+        </div>
+        <div class="touch-controls" aria-label="触控操作">
+          <button type="button" data-action="left" aria-label="向左移动"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button type="button" data-action="rotate" aria-label="顺时针旋转"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 8V4m0 0h-4m4 0-3 3a7 7 0 10 2 8"/></svg></button>
+          <button type="button" data-action="softDrop" aria-label="软降"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
+          <button type="button" data-action="right" aria-label="向右移动"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" data-action="hardDrop" aria-label="硬降到底"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7 7 7-7M5 13l7 7 7-7"/></svg></button>
+        </div>
+      </section>
+      <aside class="right-panel" aria-label="游戏状态">
+        <section class="next-panel"><div class="panel-heading">NEXT</div><canvas id="next-canvas" width="120" height="92" aria-label="下一个方块预览"></canvas></section>
+        <section class="stats-grid" aria-label="分数统计"><div class="stat score-stat"><span>得分</span><strong id="score">00000000</strong></div><div class="stat"><span>等级</span><strong id="level">1</strong></div><div class="stat"><span>行数</span><strong id="lines">0</strong></div></section>
+        <section class="record-panel" aria-label="当前模式纪录与吉尼斯挑战进度">
+          <div><span>当前模式纪录</span><strong id="mode-best-score">0</strong></div>
+          <div><span>吉尼斯挑战进度</span><strong id="guinness-game-progress">0.00%</strong></div>
+          <p id="guinness-game-status">距离挑战线 8,952,432 分</p>
+        </section>
+        <section id="story-panel" class="story-panel" aria-labelledby="chapter-name">
+          <div class="panel-heading">STORY LOG</div>
+          <h2 id="chapter-name">01 · 序章</h2>
+          <p id="story-goal">累计消除 5 行</p>
+          <p id="story-dialogue-preview" class="story-dialogue-preview"></p>
+          <div class="progress-line"><span id="goal-progress">0 / 5 行</span></div>
+        </section>
+        <section id="item-panel" class="item-panel" aria-label="剧情道具" hidden>
+          <div class="panel-heading">PALACE TOOLS</div>
+          <button id="item-clearance" type="button"><span class="item-icon item-icon-clearance" aria-hidden="true">令</span><span class="item-copy"><strong>清障令</strong><span id="clearance-status">移除最低非空行 · 1 次</span></span></button>
+          <button id="item-hourglass" type="button"><span class="item-icon item-icon-hourglass" aria-hidden="true">⌛</span><span class="item-copy"><strong>白夜沙漏</strong><span id="hourglass-status">减慢下落 8 秒 · 1 次</span></span></button>
+          <button id="item-swap" type="button"><span class="item-icon item-icon-swap" aria-hidden="true">换</span><span class="item-copy"><strong>换位令</strong><span id="swap-status">交换当前与下一个 · 1 次</span></span></button>
+        </section>
+        <div class="side-actions"><button id="pause-btn" type="button">暂停</button><button id="restart-btn" type="button">重开</button><button id="menu-btn" type="button">主菜单</button><button id="achievement-reset-btn" type="button" aria-pressed="true">成就重整：开启</button></div>
+      </aside>
+    </div>
+  </main>
+  <section id="rules-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rules-title" hidden>
+    <div class="dialogue-card rules-card">
+      <span class="modal-code">MISSION PROTOCOL</span>
+      <h2 id="rules-title">作战规则</h2>
+      <p id="rules-world-name" class="rules-world-name"></p>
+      <div class="rules-grid">
+        <section><h3>本局目标</h3><p id="rules-world-objective"></p></section>
+        <section><h3>电脑键位</h3><p>← → 移动 · ↑ 旋转 · ↓ 软降 · 空格硬降 · P 暂停</p></section>
+        <section id="rules-story-achievements"><h3>五项成就</h3><p>5 行 · 15 行 · 等级 3 · 30 行 · 等级 5 加一次四行消除</p></section>
+        <section id="rules-endless-details" hidden><h3>经典计分与结束</h3><p id="rules-endless-description">单行 100 · 双行 300 · 三行 500 · 四行 800，均乘当前等级；每累计 10 行提升等级；方块顶出即结束。</p></section>
+        <section><h3>世界规则</h3><p id="rules-world-special"></p></section>
+      </div>
+      <div class="rules-actions">
+        <button id="rules-clear-toggle" type="button" aria-pressed="true">成就后清空棋盘：开启</button>
+        <button id="rules-confirm" type="button">了解规则，进入序章</button>
+      </div>
+    </div>
+  </section>
+  <section id="dialogue" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="dialogue-title" hidden>
+    <div class="dialogue-card">
+      <span class="modal-code">STORY TRANSMISSION</span>
+      <h2 id="dialogue-title">序章</h2>
+      <div id="reward-single" class="reward-single" hidden>
+        <div id="reward-art" class="reward-art" role="img"></div>
+        <div class="reward-copy"><strong id="reward-name"></strong><span id="reward-description"></span></div>
+      </div>
+      <p id="dialogue-text"></p>
+      <button id="dialogue-confirm" type="button">确认并继续</button>
+      <div id="ending-actions" class="modal-actions ending-actions" hidden>
+        <button id="ending-continue" type="button">继续挑战</button>
+        <button id="ending-settle" type="button">完成结算</button>
+      </div>
+    </div>
+  </section>
+  <section id="game-over" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="game-over-title" hidden><div class="dialogue-card game-over-card"><span class="modal-code">SIGNAL LOST</span><h2 id="game-over-title">游戏结束</h2><p>最终得分 <strong id="final-score">0</strong></p><div class="modal-actions"><button id="game-over-restart" type="button">再来一局</button><button id="game-over-menu" type="button">返回主菜单</button></div></div></section>
+  <aside id="orientation-notice" class="orientation-notice" aria-label="屏幕方向提示">
+    <strong>请旋转为竖屏</strong><span>竖屏可以完整显示棋盘与操作键。</span>
+  </aside>
+  <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
