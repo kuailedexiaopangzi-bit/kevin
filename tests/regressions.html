@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>双界方阵回归检查</title>
+  <style>
+    body{margin:0;padding:16px;font:14px/1.5 system-ui;background:#eef2f7;color:#172033}
+    #summary{font-size:20px;font-weight:800}#summary[data-status="pass"]{color:#08783e}#summary[data-status="fail"]{color:#b42318}
+    #results{padding-left:22px}iframe{position:fixed;left:-10000px;top:0;border:0}
+  </style>
+  <script defer src="regressions.js"></script>
+</head>
+<body>
+  <h1>双界方阵回归检查</h1>
+  <p id="summary" data-status="running">RUNNING</p>
+  <ol id="results"></ol>
+  <iframe id="game-frame" title="测试游戏"></iframe>
+</body>
+</html>

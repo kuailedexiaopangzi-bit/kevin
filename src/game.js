@@ -6,6 +6,8 @@
     var settings = options || {}; var random = settings.random || Math.random;
     var now = settings.now || function () { return windowRef.performance && windowRef.performance.now ? windowRef.performance.now() : Date.now(); };
     var autoLoop = settings.autoLoop !== false;
+    var hardDropDuration = typeof settings.hardDropDuration === 'number' ? Math.max(0, settings.hardDropDuration) : 120;
+    var reducedMotionOverride = typeof settings.reducedMotion === 'boolean' ? settings.reducedMotion : null;
     var storage = null; var storageAvailable = true;
     try { storage = windowRef.localStorage || null; storageAvailable = Boolean(storage); } catch (storageError) { storage = null; storageAvailable = false; }
     var scoreRecords = Records.createModeScoreRecords(storage);
@@ -38,7 +40,7 @@
     var itemState = Modes.createItemState();
     var paused = true; var pauseReason = 'menu'; var rulesOpen = false; var dialogueOpen = false; var endingOpen = false; var gameOver = false; var achievementClearEnabled = true;
     var runState = EasterEggs.createRunState(); var easterEggTimer = null; var itemFeedbackTimer = null; var destroyed = false;
-    var elapsedDrop = 0; var lastFrame = now(); var frameId = null; var audioContext = null;
+    var elapsedDrop = 0; var lastFrame = now(); var frameId = null; var audioContext = null; var hardDropAnimation = null;
     var highestChapter = 0; var modalRestoreFocus = null;
     if (ui.storageWarning) ui.storageWarning.hidden = storageAvailable;
     function guardAfterDestroy(handler) {
@@ -59,6 +61,21 @@
       if (!windowRef.scrollTo) return;
       try { windowRef.scrollTo({ top: 0, left: 0, behavior: 'auto' }); }
       catch (scrollError) { windowRef.scrollTo(0, 0); }
+    }
+    function prefersReducedMotion() {
+      if (reducedMotionOverride !== null) return reducedMotionOverride;
+      return Boolean(windowRef.matchMedia && windowRef.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+    function cancelHardDropAnimation() { hardDropAnimation = null; }
+    function hardDropProgress() {
+      if (!hardDropAnimation || hardDropAnimation.duration <= 0) return 1;
+      return Math.min(1, hardDropAnimation.elapsed / hardDropAnimation.duration);
+    }
+    function hardDropVisualY() {
+      if (!hardDropAnimation) return engine.current.y;
+      var progress = hardDropProgress();
+      var eased = progress * progress;
+      return hardDropAnimation.startY + hardDropAnimation.distance * eased;
     }
     function canUseStoryItem() { return modeId === 'story' && !paused && !rulesOpen && !dialogueOpen && !endingOpen && !gameOver; }
     function copyItemState() {
@@ -218,8 +235,9 @@
           if (!filled) return; var ghostY = engine.current.y + rowIndex + ghostDistance;
           if (ghostY >= 0) drawBlock(context, (engine.current.x + columnIndex) * size, ghostY * size, size, { type: engine.current.type }, 0.17);
         }); });
+        var visualY = hardDropAnimation ? hardDropVisualY() : engine.current.y;
         engine.current.matrix.forEach(function (row, rowIndex) { row.forEach(function (filled, columnIndex) {
-          if (!filled) return; var boardY = engine.current.y + rowIndex;
+          if (!filled) return; var boardY = visualY + rowIndex;
           if (boardY >= 0) drawBlock(context, (engine.current.x + columnIndex) * size, boardY * size, size, engine.current);
         }); });
       }
@@ -408,6 +426,7 @@
       restoreModalFocus(); modalRestoreFocus = null;
     }
     function handleGameOver() {
+      cancelHardDropAnimation();
       gameOver = true; engine.gameOver = true; setPauseReason('game-over'); rulesOpen = false; endingOpen = false; dialogueOpen = false; modalRestoreFocus = ui.gameCanvas || documentRef.activeElement; setBackgroundInert(true);
       if (ui.rules) ui.rules.hidden = true; if (ui.dialogue) ui.dialogue.hidden = true; if (ui.gameOver) ui.gameOver.hidden = false;
       if (ui.finalScore) ui.finalScore.textContent = String(engine.score); announce('游戏结束，最终得分 ' + engine.score); updateUI();
@@ -469,22 +488,43 @@
         updateUI();
       }
     }
+    function completeHardDrop() {
+      if (!modeId || paused || gameOver || !engine.current) { cancelHardDropAnimation(); return false; }
+      cancelHardDropAnimation();
+      var result = engine.hardDrop(true);
+      if (result) handleLockResult(result);
+      return Boolean(result);
+    }
+    function startHardDrop() {
+      if (hardDropAnimation || !engine.current) return false;
+      var distance = Engine.hardDropDistance(engine.board, engine.current);
+      if (distance <= 0 || hardDropDuration === 0 || prefersReducedMotion()) return completeHardDrop();
+      hardDropAnimation = { startY: engine.current.y, distance: distance, elapsed: 0, duration: hardDropDuration };
+      elapsedDrop = 0;
+      updateUI();
+      return true;
+    }
     function processAction(action) {
-      if (action === 'pause') { togglePause(); return; } if (!modeId || paused || rulesOpen || dialogueOpen || gameOver) return;
-      var changed = false; var result = null;
-      if (action === 'left') changed = engine.move(-1, 0); else if (action === 'right') changed = engine.move(1, 0);
-      else if (action === 'rotate') changed = engine.rotate(); else if (action === 'softDrop') changed = engine.softDrop();
-      else if (action === 'hardDrop') { result = engine.hardDrop(true); changed = true; }
-      if (result) handleLockResult(result); else if (changed) updateUI();
+      if (action === 'pause') { togglePause(); return; }
+      if (!modeId || paused || rulesOpen || dialogueOpen || gameOver || hardDropAnimation) return;
+      var changed = false;
+      if (action === 'left') changed = engine.move(-1, 0);
+      else if (action === 'right') changed = engine.move(1, 0);
+      else if (action === 'rotate') changed = engine.rotate();
+      else if (action === 'softDrop') changed = engine.softDrop();
+      else if (action === 'hardDrop') changed = startHardDrop();
+      if (changed && !hardDropAnimation) updateUI();
     }
     function togglePause() {
       if (!modeId || rulesOpen || dialogueOpen || gameOver) return;
+      cancelHardDropAnimation();
       if (paused) setPauseReason(null); else setPauseReason('manual');
       elapsedDrop = 0; lastFrame = now(); announce(paused ? '游戏已暂停' : '游戏继续'); updateUI();
     }
     function startMode(id, options) {
       if (destroyed) return;
       var startOptions = options || {}, nextMode = Modes.getMode(id); if (!nextMode) return;
+      cancelHardDropAnimation();
       resetPageScroll();
       modeId = id; mode = nextMode; if (!startOptions.preserveAchievementSetting) setAchievementClearEnabled(true);
       engine = new Engine.GameEngine({ random: random }); api.engine = engine;
@@ -503,6 +543,7 @@
     function restart() { if (!modeId) return; startMode(modeId, { showRules: false, preserveAchievementSetting: true }); announce('新一局开始'); }
     function returnToMenu(finalAnnouncement) {
       var announcement = typeof finalAnnouncement === 'string' ? finalAnnouncement : '已返回模式选择';
+      cancelHardDropAnimation();
       modeId = null; mode = null; storyState = null; itemState = Modes.createItemState(); runState = EasterEggs.createRunState(); clearItemFeedback(); hideEasterEggBanner();
       setPauseReason('menu'); rulesOpen = false; dialogueOpen = false; endingOpen = false; gameOver = false;
       setBackgroundInert(false); if (ui.rules) ui.rules.hidden = true; if (ui.dialogue) ui.dialogue.hidden = true; if (ui.gameOver) ui.gameOver.hidden = true; if (ui.menu) ui.menu.hidden = false; if (ui.game) ui.game.hidden = true;
@@ -512,6 +553,12 @@
     }
     function spawnNextPiece() { if (!modeId) return false; var spawned = engine.spawnNext(); if (!spawned) handleGameOver(); else updateUI(); return spawned; }
     function advanceFrame(delta) {
+      if (hardDropAnimation) {
+        hardDropAnimation.elapsed += Math.max(0, delta || 0);
+        if (hardDropAnimation.elapsed >= hardDropAnimation.duration) completeHardDrop();
+        else updateUI();
+        return;
+      }
       var activePlay = modeId === 'story' && !paused && !rulesOpen && !dialogueOpen && !endingOpen && !gameOver;
       var hourglassWasActive = modeId === 'story' && itemState.hourglassRemaining > 0;
       itemState = Modes.tickHourglass(itemState, delta, activePlay);
@@ -535,10 +582,12 @@
         paused: paused, pauseReason: pauseReason, rulesOpen: rulesOpen, dialogueOpen: dialogueOpen, endingOpen: endingOpen, gameOver: gameOver, achievementClearEnabled: achievementClearEnabled,
         secretBuffer: runState.secretBuffer, secretUsed: runState.secretUsed, whiteNightUsed: runState.whiteNightUsed,
         items: copyItemState(), itemState: copyItemState(), modeBest: modeId ? scoreRecords.getModeBest(modeId) : 0, globalBest: scoreRecords.getGlobalBest(),
-        guinnessPercent: challenge.percent, guinnessReached: challenge.reached };
+        guinnessPercent: challenge.percent, guinnessReached: challenge.reached,
+        hardDropAnimating: Boolean(hardDropAnimation), hardDropProgress: hardDropAnimation ? hardDropProgress() : 0 };
     }
     function onBlur() {
       if (modeId && !rulesOpen && !dialogueOpen && !gameOver && (!paused || pauseReason === 'manual')) {
+        cancelHardDropAnimation();
         setPauseReason('blur'); elapsedDrop = 0; announce('窗口失去焦点，游戏已暂停'); updateUI();
       }
     }
@@ -606,7 +655,7 @@
     var unbindControls = Controller.bindControls(documentRef, guardAfterDestroy(processAction), { now: now, duplicateWindow: 90 });
     function destroy() {
       if (destroyed) return;
-      destroyed = true; unbindControls(); unbindDirectListeners();
+      destroyed = true; cancelHardDropAnimation(); unbindControls(); unbindDirectListeners();
       if (frameId !== null && windowRef.cancelAnimationFrame) windowRef.cancelAnimationFrame(frameId); frameId = null;
       returnToMenu(); highestChapter = 0; achievementClearEnabled = true; elapsedDrop = 0;
       if (ui.pauseOverlay) ui.pauseOverlay.hidden = true; if (ui.itemPanel) ui.itemPanel.hidden = true; if (ui.storyPanel) ui.storyPanel.hidden = true;
