@@ -61,6 +61,7 @@ button{min-height:52px;border:1px solid var(--strong);border-radius:3px;color:va
 .item-panel .item-icon-hourglass{color:#e2ddff;border-color:#afa6ff}.item-panel .item-icon-swap{color:#caffdc;border-color:#71dfa3}
 .item-copy{min-width:0;display:grid;gap:2px}.item-copy>span{color:var(--muted);font-size:.65rem;line-height:1.25;overflow-wrap:anywhere}
 .orientation-notice{display:none}
+.item-drawer-toggle{display:none}
 @media(max-width:820px) and (orientation:portrait){
   body{overscroll-behavior-y:contain}
   body[data-mode="endless"]{--board:max(180px,min(calc(100vw - 28px),calc((100dvh - 200px - env(safe-area-inset-bottom))/2),300px))}
@@ -138,4 +139,24 @@ button{min-height:52px;border:1px solid var(--strong);border-radius:3px;color:va
   body[data-mode="story"] .item-panel button{min-height:48px}
   .touch-controls{padding-top:6px}
   .touch-controls button{min-height:48px}
+}
+@media(max-width:820px) and (orientation:portrait) and (max-height:620px){
+  body[data-mode="story"]{--board:max(122px,min(calc(100vw - 28px),calc((100dvh - 336px - env(safe-area-inset-bottom))/2),190px))}
+  body[data-mode="story"] .touch-controls{grid-template-columns:repeat(6,minmax(0,1fr))}
+  body[data-mode="story"] .item-drawer-toggle:not([hidden]){display:grid;place-items:center;padding:0 3px;font-size:.66rem}
+  body[data-mode="story"] .item-panel{
+    position:fixed;z-index:14;left:6px;right:6px;bottom:calc(73px + env(safe-area-inset-bottom));
+    width:auto;margin:0;padding:5px;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;
+    border-color:var(--strong);background:rgba(3,7,22,.98);box-shadow:0 -12px 30px rgba(0,0,0,.48);
+    visibility:hidden;opacity:0;transform:translateY(8px);pointer-events:none;
+    transition:opacity .16s ease,transform .16s ease,visibility 0s linear .16s
+  }
+  body[data-mode="story"] .item-panel.is-drawer-open{
+    visibility:visible;opacity:1;transform:none;pointer-events:auto;
+    transition-delay:0s
+  }
+  body[data-mode="story"] .item-panel button{min-height:48px}
+}
+@media(max-width:820px) and (orientation:portrait) and (max-height:620px) and (prefers-reduced-motion:reduce){
+  body[data-mode="story"] .item-panel{transition:none;transform:none}
 }

@@ -74,6 +74,19 @@
       win.document.body.scrollHeight <= win.innerHeight;
   }
 
+  function isRendered(win, element) {
+    if (!element || element.hidden) return false;
+    var style = win.getComputedStyle(element);
+    var rect = element.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility !== 'hidden' &&
+      rect.width > 0 && rect.height > 0;
+  }
+
+  function isAbove(element, lowerElement) {
+    if (!element || !lowerElement) return false;
+    return element.getBoundingClientRect().bottom <= lowerElement.getBoundingClientRect().top + 1;
+  }
+
   function controlsVisible(win) {
     var controls = win.document.querySelector('.touch-controls');
     var board = win.document.querySelector('.board-frame');
@@ -106,12 +119,65 @@
     });
   }
 
+  async function testShortScreenDrawer() {
+    var win = await loadGame(375, 500);
+    var doc = win.document;
+    var app = win.TetrisGame.instance;
+    app.startMode('story', { showRules: false });
+    doc.getElementById('dialogue-confirm').click();
+    await nextPaint(win);
+
+    var toggle = doc.getElementById('item-drawer-toggle');
+    var panel = doc.getElementById('item-panel');
+    var actions = doc.querySelector('.side-actions');
+    var controls = doc.querySelector('.touch-controls');
+    assert('375×500 道具抽屉按钮存在', Boolean(toggle));
+    assert('375×500 功能按钮不被触控栏覆盖', isAbove(actions, controls));
+    if (!toggle) return;
+
+    assert('375×500 道具抽屉按钮可见', isRendered(win, toggle));
+    assert('375×500 道具抽屉默认关闭', toggle.getAttribute('aria-expanded') === 'false' && !panel.classList.contains('is-drawer-open'));
+    toggle.click();
+    await nextPaint(win);
+    assert('375×500 道具抽屉打开', toggle.getAttribute('aria-expanded') === 'true' && panel.classList.contains('is-drawer-open'));
+    assert('375×500 道具抽屉位于触控栏上方', isAbove(panel, controls));
+    ['item-clearance', 'item-hourglass', 'item-swap'].forEach(function (id) {
+      assert('375×500 ' + id + ' 可见', isRendered(win, doc.getElementById(id)));
+    });
+
+    doc.getElementById('item-hourglass').click();
+    await nextPaint(win);
+    assert('使用道具后抽屉自动关闭', toggle.getAttribute('aria-expanded') === 'false' && !panel.classList.contains('is-drawer-open'));
+    assert('使用后的道具保持禁用', doc.getElementById('item-hourglass').disabled === true);
+
+    toggle.click();
+    doc.getElementById('pause-btn').click();
+    await nextPaint(win);
+    assert('暂停后抽屉自动关闭', toggle.getAttribute('aria-expanded') === 'false' && !panel.classList.contains('is-drawer-open'));
+
+    win = await loadGame(375, 667);
+    doc = win.document;
+    win.TetrisGame.instance.startMode('story', { showRules: false });
+    doc.getElementById('dialogue-confirm').click();
+    await nextPaint(win);
+    assert('375×667 保留内联道具区', isRendered(win, doc.getElementById('item-panel')));
+    assert('375×667 不显示抽屉按钮', !isRendered(win, doc.getElementById('item-drawer-toggle')));
+
+    win = await loadGame(375, 500);
+    doc = win.document;
+    win.TetrisGame.instance.startMode('endless', { showRules: false });
+    await nextPaint(win);
+    assert('矮屏无尽模式不显示抽屉按钮', !isRendered(win, doc.getElementById('item-drawer-toggle')));
+    assert('矮屏无尽模式保留五个操作键', doc.querySelectorAll('.touch-controls [data-action]').length === 5);
+  }
+
   async function run() {
     if (group === 'hard-drop' || group === 'all') await testHardDrop();
     if (group === 'layout' || group === 'all') {
       await testViewport(390, 844);
       await testViewport(375, 667);
     }
+    if (group === 'drawer' || group === 'all') await testShortScreenDrawer();
     summary.textContent = failures ? 'FAIL · ' + failures : 'PASS';
     summary.dataset.status = failures ? 'fail' : 'pass';
   }

@@ -15,7 +15,7 @@
     var ui = {
       menu: byId('menu-screen'), game: byId('game-screen'), endlessMode: byId('endless-mode'), storyMode: byId('story-mode'),
       worldName: byId('world-name'), chapterName: byId('chapter-name'), storyGoal: byId('story-goal'), storyDialoguePreview: byId('story-dialogue-preview'), goalProgress: byId('goal-progress'),
-      storyPanel: byId('story-panel'), itemPanel: byId('item-panel'), itemClearance: byId('item-clearance'),
+      storyPanel: byId('story-panel'), itemPanel: byId('item-panel'), itemDrawerToggle: byId('item-drawer-toggle'), itemClearance: byId('item-clearance'),
       itemHourglass: byId('item-hourglass'), itemSwap: byId('item-swap'), clearanceStatus: byId('clearance-status'),
       hourglassStatus: byId('hourglass-status'), swapStatus: byId('swap-status'), itemFeedback: byId('item-feedback'),
       itemFeedbackTitle: byId('item-feedback-title'), itemFeedbackDetail: byId('item-feedback-detail'), endingActions: byId('ending-actions'),
@@ -39,6 +39,7 @@
     var engine = new Engine.GameEngine({ random: random }); var storyState = null; var modeId = null; var mode = null;
     var itemState = Modes.createItemState();
     var paused = true; var pauseReason = 'menu'; var rulesOpen = false; var dialogueOpen = false; var endingOpen = false; var gameOver = false; var achievementClearEnabled = true;
+    var itemDrawerOpen = false;
     var runState = EasterEggs.createRunState(); var easterEggTimer = null; var itemFeedbackTimer = null; var destroyed = false;
     var elapsedDrop = 0; var lastFrame = now(); var frameId = null; var audioContext = null; var hardDropAnimation = null;
     var highestChapter = 0; var modalRestoreFocus = null;
@@ -78,6 +79,18 @@
       return hardDropAnimation.startY + hardDropAnimation.distance * eased;
     }
     function canUseStoryItem() { return modeId === 'story' && !paused && !rulesOpen && !dialogueOpen && !endingOpen && !gameOver; }
+    function setItemDrawerOpen(value) {
+      itemDrawerOpen = Boolean(value && canUseStoryItem());
+      if (ui.itemPanel) ui.itemPanel.classList.toggle('is-drawer-open', itemDrawerOpen);
+      if (ui.itemDrawerToggle) {
+        ui.itemDrawerToggle.setAttribute('aria-expanded', String(itemDrawerOpen));
+        ui.itemDrawerToggle.setAttribute('aria-label', itemDrawerOpen ? '关闭剧情道具' : '打开剧情道具');
+      }
+    }
+    function toggleItemDrawer() {
+      if (itemDrawerOpen) setItemDrawerOpen(false);
+      else setItemDrawerOpen(true);
+    }
     function copyItemState() {
       return { clearanceUsed: Boolean(itemState.clearanceUsed), hourglassUsed: Boolean(itemState.hourglassUsed), hourglassRemaining: itemState.hourglassRemaining, swapUsed: Boolean(itemState.swapUsed) };
     }
@@ -110,24 +123,25 @@
         announce(result.reason === 'blocked' ? '活动方块阻挡移行，清障令未使用' : '棋盘暂无可清除方块');
         return;
       }
-      itemState = Modes.markItemUsed(itemState, 'clearance'); playTone(392, 0.12);
+      itemState = Modes.markItemUsed(itemState, 'clearance'); setItemDrawerOpen(false); playTone(392, 0.12);
       showItemFeedback('clearance', '清障令已生效', '最低锁定行已移除'); announce('清障令已移除最低非空行'); updateUI();
     }
     function useHourglass() {
       if (!canUseStoryItem() || itemState.hourglassUsed) return;
-      itemState = Modes.startHourglass(itemState); elapsedDrop = 0; playTone(293.66, 0.16);
+      itemState = Modes.startHourglass(itemState); setItemDrawerOpen(false); elapsedDrop = 0; playTone(293.66, 0.16);
       showItemFeedback('hourglass', '白夜沙漏已启动', '自动下落减慢八秒'); announce('白夜沙漏启动，下落减慢八秒'); updateUI();
     }
     function useSwap() {
       if (!canUseStoryItem() || itemState.swapUsed) return;
       var result = engine.swapCurrentWithNext();
       if (!result.swapped) { announce('顶部空间不足，换位令未使用'); return; }
-      itemState = Modes.markItemUsed(itemState, 'swap'); elapsedDrop = 0; playTone(493.88, 0.14);
+      itemState = Modes.markItemUsed(itemState, 'swap'); setItemDrawerOpen(false); elapsedDrop = 0; playTone(493.88, 0.14);
       showItemFeedback('swap', '换位令已生效', '当前与下一个方块已交换'); announce('换位令已交换当前与下一个方块'); updateUI();
     }
     function clearSecretBuffer() { runState.secretBuffer = ''; }
     function setPauseReason(reason, preserveSecretBuffer) {
       pauseReason = reason || null; paused = Boolean(pauseReason);
+      if (pauseReason) setItemDrawerOpen(false);
       if (pauseReason !== 'manual' && !preserveSecretBuffer) clearSecretBuffer();
     }
     function hideEasterEggBanner() {
@@ -267,7 +281,7 @@
     function updateUI() {
       syncScoreRecord();
       renderScoreRecords();
-      if (!modeId) { if (ui.menu) ui.menu.hidden = false; if (ui.game) ui.game.hidden = true; return; }
+      if (!modeId) { if (ui.menu) ui.menu.hidden = false; if (ui.game) ui.game.hidden = true; if (ui.itemDrawerToggle) ui.itemDrawerToggle.hidden = true; return; }
       if (ui.menu) ui.menu.hidden = true; if (ui.game) ui.game.hidden = false;
       if (ui.worldName) ui.worldName.textContent = modeId === 'endless' ? '无尽模式' : '剧情模式';
       if (storyState) {
@@ -281,6 +295,7 @@
       if (ui.pauseOverlay) ui.pauseOverlay.hidden = !paused || rulesOpen || dialogueOpen || gameOver;
       if (ui.storyPanel) ui.storyPanel.hidden = !mode.story;
       if (ui.itemPanel) ui.itemPanel.hidden = !mode.story;
+      if (ui.itemDrawerToggle) ui.itemDrawerToggle.hidden = !mode.story;
       if (ui.itemClearance) ui.itemClearance.disabled = !canUseStoryItem() || itemState.clearanceUsed;
       if (ui.itemHourglass) ui.itemHourglass.disabled = !canUseStoryItem() || itemState.hourglassUsed;
       if (ui.itemSwap) ui.itemSwap.disabled = !canUseStoryItem() || itemState.swapUsed;
@@ -579,7 +594,7 @@
       var challenge = Records.getGuinnessProgress(engine.score);
       return { mode: modeId, storyActive: Boolean(mode && mode.story), chapter: storyState ? storyState.chapter : 0, completed: storyState ? storyState.completed : false,
         score: engine.score, level: engine.level, lines: engine.lines, tetrises: engine.tetrises,
-        paused: paused, pauseReason: pauseReason, rulesOpen: rulesOpen, dialogueOpen: dialogueOpen, endingOpen: endingOpen, gameOver: gameOver, achievementClearEnabled: achievementClearEnabled,
+        paused: paused, pauseReason: pauseReason, rulesOpen: rulesOpen, dialogueOpen: dialogueOpen, endingOpen: endingOpen, gameOver: gameOver, achievementClearEnabled: achievementClearEnabled, itemDrawerOpen: itemDrawerOpen,
         secretBuffer: runState.secretBuffer, secretUsed: runState.secretUsed, whiteNightUsed: runState.whiteNightUsed,
         items: copyItemState(), itemState: copyItemState(), modeBest: modeId ? scoreRecords.getModeBest(modeId) : 0, globalBest: scoreRecords.getGlobalBest(),
         guinnessPercent: challenge.percent, guinnessReached: challenge.reached,
@@ -643,6 +658,7 @@
     listen(ui.itemClearance, 'click', useClearance);
     listen(ui.itemHourglass, 'click', useHourglass);
     listen(ui.itemSwap, 'click', useSwap);
+    listen(ui.itemDrawerToggle, 'click', toggleItemDrawer);
     listen(ui.endingContinue, 'click', continueAfterEnding);
     listen(ui.endingSettle, 'click', settleEnding);
     listen(ui.achievementReset, 'click', function () { if (!rulesOpen && !dialogueOpen && !gameOver) toggleAchievementClear(); });
@@ -655,7 +671,7 @@
     var unbindControls = Controller.bindControls(documentRef, guardAfterDestroy(processAction), { now: now, duplicateWindow: 90 });
     function destroy() {
       if (destroyed) return;
-      destroyed = true; cancelHardDropAnimation(); unbindControls(); unbindDirectListeners();
+      destroyed = true; setItemDrawerOpen(false); cancelHardDropAnimation(); unbindControls(); unbindDirectListeners();
       if (frameId !== null && windowRef.cancelAnimationFrame) windowRef.cancelAnimationFrame(frameId); frameId = null;
       returnToMenu(); highestChapter = 0; achievementClearEnabled = true; elapsedDrop = 0;
       if (ui.pauseOverlay) ui.pauseOverlay.hidden = true; if (ui.itemPanel) ui.itemPanel.hidden = true; if (ui.storyPanel) ui.storyPanel.hidden = true;
