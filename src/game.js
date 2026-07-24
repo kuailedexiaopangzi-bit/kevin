@@ -91,6 +91,11 @@
       if (itemDrawerOpen) setItemDrawerOpen(false);
       else setItemDrawerOpen(true);
     }
+    function closeItemDrawerAfterUse() {
+      var restoreFocus = Boolean(itemDrawerOpen && ui.itemPanel && ui.itemPanel.contains(documentRef.activeElement));
+      setItemDrawerOpen(false);
+      if (restoreFocus && ui.itemDrawerToggle && ui.itemDrawerToggle.focus) ui.itemDrawerToggle.focus();
+    }
     function copyItemState() {
       return { clearanceUsed: Boolean(itemState.clearanceUsed), hourglassUsed: Boolean(itemState.hourglassUsed), hourglassRemaining: itemState.hourglassRemaining, swapUsed: Boolean(itemState.swapUsed) };
     }
@@ -123,19 +128,19 @@
         announce(result.reason === 'blocked' ? '活动方块阻挡移行，清障令未使用' : '棋盘暂无可清除方块');
         return;
       }
-      itemState = Modes.markItemUsed(itemState, 'clearance'); setItemDrawerOpen(false); playTone(392, 0.12);
+      itemState = Modes.markItemUsed(itemState, 'clearance'); closeItemDrawerAfterUse(); playTone(392, 0.12);
       showItemFeedback('clearance', '清障令已生效', '最低锁定行已移除'); announce('清障令已移除最低非空行'); updateUI();
     }
     function useHourglass() {
       if (!canUseStoryItem() || itemState.hourglassUsed) return;
-      itemState = Modes.startHourglass(itemState); setItemDrawerOpen(false); elapsedDrop = 0; playTone(293.66, 0.16);
+      itemState = Modes.startHourglass(itemState); closeItemDrawerAfterUse(); elapsedDrop = 0; playTone(293.66, 0.16);
       showItemFeedback('hourglass', '白夜沙漏已启动', '自动下落减慢八秒'); announce('白夜沙漏启动，下落减慢八秒'); updateUI();
     }
     function useSwap() {
       if (!canUseStoryItem() || itemState.swapUsed) return;
       var result = engine.swapCurrentWithNext();
       if (!result.swapped) { announce('顶部空间不足，换位令未使用'); return; }
-      itemState = Modes.markItemUsed(itemState, 'swap'); setItemDrawerOpen(false); elapsedDrop = 0; playTone(493.88, 0.14);
+      itemState = Modes.markItemUsed(itemState, 'swap'); closeItemDrawerAfterUse(); elapsedDrop = 0; playTone(493.88, 0.14);
       showItemFeedback('swap', '换位令已生效', '当前与下一个方块已交换'); announce('换位令已交换当前与下一个方块'); updateUI();
     }
     function clearSecretBuffer() { runState.secretBuffer = ''; }

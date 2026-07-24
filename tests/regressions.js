@@ -87,6 +87,18 @@
     return element.getBoundingClientRect().bottom <= lowerElement.getBoundingClientRect().top + 1;
   }
 
+  function verticalGap(upperElement, lowerElement) {
+    if (!upperElement || !lowerElement) return -Infinity;
+    return lowerElement.getBoundingClientRect().top - upperElement.getBoundingClientRect().bottom;
+  }
+
+  function allTargetsAtLeast(elements, minimum) {
+    return Array.prototype.every.call(elements, function (element) {
+      var rect = element.getBoundingClientRect();
+      return rect.width >= minimum && rect.height >= minimum;
+    });
+  }
+
   function controlsVisible(win) {
     var controls = win.document.querySelector('.touch-controls');
     var board = win.document.querySelector('.board-frame');
@@ -119,13 +131,41 @@
     });
   }
 
-  async function testShortScreenDrawer() {
-    var win = await loadGame(375, 500);
-    var doc = win.document;
-    var app = win.TetrisGame.instance;
-    app.startMode('story', { showRules: false });
-    doc.getElementById('dialogue-confirm').click();
+  async function loadStoryScreen(width, height, safeAreaBottom) {
+    var win = await loadGame(width, height);
+    if (safeAreaBottom) {
+      win.document.documentElement.style.setProperty('--safe-area-bottom', safeAreaBottom + 'px');
+    }
+    win.TetrisGame.instance.startMode('story', { showRules: false });
+    win.document.getElementById('dialogue-confirm').click();
     await nextPaint(win);
+    return win;
+  }
+
+  async function testShortScreenDrawer() {
+    var drawerHeights = [480, 499, 500, 620, 621, 628];
+    var win;
+    for (var index = 0; index < drawerHeights.length; index += 1) {
+      var height = drawerHeights[index];
+      var label = '375×' + height;
+      win = await loadStoryScreen(375, height);
+      var boundaryDoc = win.document;
+      var boundaryToggle = boundaryDoc.getElementById('item-drawer-toggle');
+      var boundaryPanel = boundaryDoc.getElementById('item-panel');
+      var boundaryActions = boundaryDoc.querySelector('.side-actions');
+      var boundaryControls = boundaryDoc.querySelector('.touch-controls');
+      assert(label + ' 剧情模式无页面滚动', noPageScroll(win), boundaryDoc.documentElement.scrollHeight + '/' + win.innerHeight);
+      assert(label + ' 使用道具抽屉', isRendered(win, boundaryToggle) && !isRendered(win, boundaryPanel));
+      assert(label + ' 功能按钮与触控栏保留间距', verticalGap(boundaryActions, boundaryControls) >= 4,
+        verticalGap(boundaryActions, boundaryControls).toFixed(1) + 'px');
+      boundaryToggle.click();
+      await nextPaint(win);
+      assert(label + ' 道具抽屉与触控栏保留间距', verticalGap(boundaryPanel, boundaryControls) >= 4,
+        verticalGap(boundaryPanel, boundaryControls).toFixed(1) + 'px');
+    }
+
+    win = await loadStoryScreen(375, 500);
+    var doc = win.document;
 
     var toggle = doc.getElementById('item-drawer-toggle');
     var panel = doc.getElementById('item-panel');
@@ -136,30 +176,72 @@
     if (!toggle) return;
 
     assert('375×500 道具抽屉按钮可见', isRendered(win, toggle));
-    assert('375×500 道具抽屉默认关闭', toggle.getAttribute('aria-expanded') === 'false' && !panel.classList.contains('is-drawer-open'));
+    assert('375×500 道具抽屉默认关闭且名称正确',
+      toggle.getAttribute('aria-expanded') === 'false' &&
+      toggle.getAttribute('aria-label') === '打开剧情道具' &&
+      !panel.classList.contains('is-drawer-open'));
     toggle.click();
     await nextPaint(win);
-    assert('375×500 道具抽屉打开', toggle.getAttribute('aria-expanded') === 'true' && panel.classList.contains('is-drawer-open'));
+    assert('375×500 道具抽屉打开且名称更新',
+      toggle.getAttribute('aria-expanded') === 'true' &&
+      toggle.getAttribute('aria-label') === '关闭剧情道具' &&
+      panel.classList.contains('is-drawer-open'));
     assert('375×500 道具抽屉位于触控栏上方', isAbove(panel, controls));
     ['item-clearance', 'item-hourglass', 'item-swap'].forEach(function (id) {
       assert('375×500 ' + id + ' 可见', isRendered(win, doc.getElementById(id)));
     });
 
+    toggle.click();
+    await nextPaint(win);
+    assert('再次点击触发按钮关闭抽屉',
+      toggle.getAttribute('aria-expanded') === 'false' &&
+      toggle.getAttribute('aria-label') === '打开剧情道具' &&
+      !panel.classList.contains('is-drawer-open'));
+
+    toggle.click();
+    doc.getElementById('item-hourglass').focus();
     doc.getElementById('item-hourglass').click();
     await nextPaint(win);
     assert('使用道具后抽屉自动关闭', toggle.getAttribute('aria-expanded') === 'false' && !panel.classList.contains('is-drawer-open'));
     assert('使用后的道具保持禁用', doc.getElementById('item-hourglass').disabled === true);
+    assert('键盘使用道具后焦点返回抽屉按钮', doc.activeElement === toggle);
 
     toggle.click();
+    doc.getElementById('pause-btn').focus();
     doc.getElementById('pause-btn').click();
     await nextPaint(win);
     assert('暂停后抽屉自动关闭', toggle.getAttribute('aria-expanded') === 'false' && !panel.classList.contains('is-drawer-open'));
+    assert('非道具关闭不会抢走焦点', doc.activeElement === doc.getElementById('pause-btn'));
 
-    win = await loadGame(375, 667);
+    win = await loadStoryScreen(320, 500);
     doc = win.document;
-    win.TetrisGame.instance.startMode('story', { showRules: false });
-    doc.getElementById('dialogue-confirm').click();
+    var narrowControls = doc.querySelectorAll('.touch-controls button:not([hidden])');
+    assert('320×500 剧情模式显示六个触控目标', narrowControls.length === 6);
+    assert('320×500 六个触控目标均至少 44px', allTargetsAtLeast(narrowControls, 44),
+      Array.prototype.map.call(narrowControls, function (element) { return element.getBoundingClientRect().width.toFixed(1); }).join('/'));
+    assert('320×500 功能按钮与触控栏不重叠',
+      verticalGap(doc.querySelector('.side-actions'), doc.querySelector('.touch-controls')) >= 4);
+
+    win = await loadStoryScreen(375, 500);
+    var baselineControlsHeight = win.document.querySelector('.touch-controls').getBoundingClientRect().height;
+    win = await loadStoryScreen(375, 500, 20);
+    doc = win.document;
+    toggle = doc.getElementById('item-drawer-toggle');
+    panel = doc.getElementById('item-panel');
+    actions = doc.querySelector('.side-actions');
+    controls = doc.querySelector('.touch-controls');
+    assert('20px 安全区增加触控栏底部空间',
+      controls.getBoundingClientRect().height >= baselineControlsHeight + 18,
+      baselineControlsHeight.toFixed(1) + '/' + controls.getBoundingClientRect().height.toFixed(1));
+    assert('20px 安全区下功能按钮不与触控栏重叠', verticalGap(actions, controls) >= 4,
+      verticalGap(actions, controls).toFixed(1) + 'px');
+    toggle.click();
     await nextPaint(win);
+    assert('20px 安全区下抽屉不与触控栏重叠', verticalGap(panel, controls) >= 4,
+      verticalGap(panel, controls).toFixed(1) + 'px');
+
+    win = await loadStoryScreen(375, 667);
+    doc = win.document;
     assert('375×667 保留内联道具区', isRendered(win, doc.getElementById('item-panel')));
     assert('375×667 不显示抽屉按钮', !isRendered(win, doc.getElementById('item-drawer-toggle')));
 
