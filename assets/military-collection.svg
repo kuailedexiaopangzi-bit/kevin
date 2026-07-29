@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="宫廷军功收藏四联画">
+  <defs>
+    <linearGradient id="aurora-sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07142b"/>
+      <stop offset="1" stop-color="#142544"/>
+    </linearGradient>
+    <linearGradient id="white-night-sky" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#17233b"/>
+      <stop offset="1" stop-color="#735f70"/>
+    </linearGradient>
+    <linearGradient id="seal-amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe18b"/>
+      <stop offset=".5" stop-color="#d79124"/>
+      <stop offset="1" stop-color="#70400d"/>
+    </linearGradient>
+    <radialGradient id="dawn-halo">
+      <stop offset="0" stop-color="#fff0ad" stop-opacity=".95"/>
+      <stop offset=".5" stop-color="#dba53e" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#10182d" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="cell-tl"><rect width="400" height="300"/></clipPath>
+    <clipPath id="cell-tr"><rect x="400" width="400" height="300"/></clipPath>
+    <clipPath id="cell-bl"><rect y="300" width="400" height="300"/></clipPath>
+    <clipPath id="cell-br"><rect x="400" y="300" width="400" height="300"/></clipPath>
+  </defs>
+
+  <g id="collection-aurora-tower" clip-path="url(#cell-tl)">
+    <rect width="400" height="300" fill="#0c111f"/>
+    <rect width="400" height="300" fill="url(#aurora-sky)"/>
+    <path d="M-20 62C72 2 125 111 221 43s145-9 212-50" fill="none" stroke="#70f0cf" stroke-opacity=".52" stroke-width="23"/>
+    <path d="M-31 99C62 39 133 135 229 69s139-20 207-57" fill="none" stroke="#7ca9ff" stroke-opacity=".33" stroke-width="14"/>
+    <path d="M0 238L72 207l56 23 70-46 64 31 70-48 68 37v96H0z" fill="#07101e"/>
+    <g fill="#111d31" stroke="#e9c569" stroke-width="3">
+      <path d="M152 269h96l-10-123h-76z"/>
+      <path d="M171 146l29-67 29 67z"/>
+      <path d="M188 79h24l-4-32h-16z"/>
+      <path d="M165 192h70v77h-70z"/>
+    </g>
+    <circle cx="200" cy="169" r="15" fill="#091321" stroke="#ffe492" stroke-width="4"/>
+    <path d="M200 169l8-6M200 169v-10" stroke="#ffe492" stroke-width="3" stroke-linecap="round"/>
+    <path d="M39 258h322" stroke="#d9ae54" stroke-opacity=".55" stroke-width="2"/>
+  </g>
+
+  <g id="collection-white-night-watch" clip-path="url(#cell-tr)">
+    <rect x="400" width="400" height="300" fill="#0c111f"/>
+    <rect x="400" width="400" height="300" fill="url(#white-night-sky)"/>
+    <circle cx="714" cy="72" r="38" fill="#fff3c5" opacity=".86"/>
+    <circle cx="697" cy="65" r="38" fill="#62556b"/>
+    <path d="M400 215l85-39 57 20 74-45 66 38 70-35 48 28v118H400z" fill="#0a1222"/>
+    <path d="M421 247c94-20 178-13 246 1s100 11 145-4v56H400z" fill="#10192a"/>
+    <g fill="#040913" stroke="#d8c78f" stroke-width="3">
+      <circle cx="591" cy="119" r="27"/>
+      <path d="M561 145l-22 112h105l-24-112z"/>
+      <path d="M551 161l-48 67 16 13 45-43M628 159l51 70-16 13-45-43"/>
+      <path d="M579 257v33M612 257v33"/>
+    </g>
+    <path d="M565 116l26-48 27 48-27-11z" fill="#16233b" stroke="#f2d882" stroke-width="3"/>
+    <path d="M591 146v82" stroke="#f2d882" stroke-opacity=".48" stroke-width="3"/>
+    <path d="M438 270h324" stroke="#ead27d" stroke-opacity=".4" stroke-width="2"/>
+  </g>
+
+  <g id="collection-amber-seal" clip-path="url(#cell-bl)">
+    <rect y="300" width="400" height="300" fill="#0c111f"/>
+    <path d="M0 300h400v300H0z" fill="#1b1720"/>
+    <path d="M0 347l400 205M0 512l400-174M75 300l128 300M327 300L190 600" stroke="#c5913c" stroke-opacity=".1" stroke-width="3"/>
+    <circle cx="200" cy="450" r="112" fill="#080c16" stroke="#5f431d" stroke-width="8"/>
+    <circle cx="200" cy="450" r="89" fill="url(#seal-amber)" stroke="#ffe6a0" stroke-width="4"/>
+    <circle cx="200" cy="450" r="69" fill="#7d5019" fill-opacity=".45" stroke="#5e330c" stroke-width="3"/>
+    <path d="M200 382l19 42 46 5-34 31 10 45-41-23-41 23 10-45-34-31 46-5z" fill="#241407" stroke="#ffe6a0" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="200" cy="450" r="20" fill="#eebc55" stroke="#fff0b1" stroke-width="3"/>
+    <path d="M200 361v-17M200 556v-17M111 450H94M306 450h-17" stroke="#ffe6a0" stroke-width="5" stroke-linecap="round"/>
+  </g>
+
+  <g id="collection-palace-dawn-emblem" clip-path="url(#cell-br)">
+    <rect x="400" y="300" width="400" height="300" fill="#0c111f"/>
+    <path d="M400 300h400v300H400z" fill="#10182d"/>
+    <circle cx="600" cy="450" r="151" fill="url(#dawn-halo)"/>
+    <g stroke="#efc761" stroke-width="5" stroke-linecap="round">
+      <path d="M600 332v-25M600 593v-25M482 450h-25M743 450h-25"/>
+      <path d="M517 367l-18-18M701 551l-18-18M683 367l18-18M499 551l18-18"/>
+    </g>
+    <path d="M600 357l30 48 55 13-37 43 5 57-53-22-53 22 5-57-37-43 55-13z" fill="#e2aa3e" stroke="#fff0ab" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M600 389l16 35 38 5-28 26 7 37-33-19-33 19 7-37-28-26 38-5z" fill="#11192b" stroke="#ffe797" stroke-width="4" stroke-linejoin="round"/>
+    <circle cx="600" cy="446" r="14" fill="#fff0ad"/>
+    <path d="M477 551h246M497 565h206" stroke="#eec964" stroke-opacity=".62" stroke-width="3"/>
+  </g>
+
+  <path d="M400 0v600M0 300h800" stroke="#dbc06e" stroke-opacity=".38" stroke-width="4"/>
+  <rect x="2" y="2" width="796" height="596" fill="none" stroke="#e6cf82" stroke-opacity=".45" stroke-width="4"/>
+</svg>
