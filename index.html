@@ -5,14 +5,18 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#050817">
   <title>双界方阵 · 俄罗斯方块</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=endless-achievement-choice-1">
   <script defer src="src/engine-core.js"></script>
   <script defer src="src/story-core.js"></script>
   <script defer src="src/controller-utils.js"></script>
   <script defer src="src/mode-core.js"></script>
   <script defer src="src/score-records.js"></script>
+  <script defer src="src/endless-achievement-preference.js?v=endless-achievement-choice-1"></script>
   <script defer src="src/easter-eggs.js"></script>
-  <script defer src="src/game.js"></script>
+  <script defer src="src/challenge-core.js?v=military-rewards"></script>
+  <script defer src="src/military-ledger-store.js?v=final-corrections-1"></script>
+  <script defer src="src/military-ledger-ui.js?v=final-review-fixes-3"></script>
+  <script defer src="src/game.js?v=endless-achievement-choice-1"></script>
 </head>
 <body>
   <div class="ambient-grid" aria-hidden="true"></div>
@@ -27,6 +31,17 @@
         <span>全局最高纪录</span><strong id="global-best-score">0</strong>
       </section>
       <p id="storage-warning" class="storage-warning" role="status" hidden>当前浏览器无法保存纪录，本局仍可正常游玩。</p>
+      <section id="daily-order-card" class="daily-order-card" aria-labelledby="daily-order-title">
+        <span class="military-kicker">今日密令</span>
+        <div class="daily-order-copy">
+          <h2 id="daily-order-title">等待密令</h2>
+          <p id="daily-order-description">今日军令正在校准。</p>
+        </div>
+        <strong id="daily-order-progress" class="daily-order-progress">0 / 0</strong>
+        <div id="daily-order-bar" class="daily-order-bar" role="progressbar" aria-label="今日密令进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+          <span class="daily-order-fill" aria-hidden="true"></span>
+        </div>
+      </section>
       <div class="world-grid" aria-label="选择模式">
         <article class="mode-card endless-card">
           <span class="world-index" aria-hidden="true">01</span>
@@ -39,6 +54,13 @@
           <button id="story-mode" class="world-button" type="button"><span>进入剧情模式</span></button>
         </article>
       </div>
+      <button id="ledger-open" class="ledger-open" type="button">
+        <span>查看宫廷军功册</span>
+        <span id="menu-palace-badge" class="menu-palace-badge" hidden aria-label="琥珀军功印已佩戴">
+          <span aria-hidden="true">◆</span><span class="sr-only">琥珀军功印</span>
+        </span>
+        <span id="ledger-open-summary">0 枚军功印记</span>
+      </button>
       <section class="guinness-card" aria-labelledby="guinness-title">
         <div><span class="system-label">STATIC CHALLENGE / VERIFIED 2026-07-23</span><h2 id="guinness-title">吉尼斯挑战目标 · NES NTSC</h2></div>
         <strong class="guinness-target">8,952,432 分</strong>
@@ -47,6 +69,37 @@
         <a href="https://www.guinnessworldrecords.com/world-records/607869-highest-score-on-nes-tetris-ntsc" target="_blank" rel="noopener noreferrer external">查看吉尼斯官方来源（新标签页）</a>
       </section>
       <p class="disclaimer">本游戏为架空历史奇幻作品，人物与事件均为虚构演绎。</p>
+    </section>
+  </main>
+  <main id="ledger-screen" class="ledger-screen" hidden>
+    <section class="ledger-shell" aria-labelledby="ledger-title">
+      <header class="ledger-header">
+        <button id="ledger-back" class="ledger-back" type="button">返回模式选择</button>
+        <div>
+          <span class="military-kicker">PALACE SERVICE RECORD</span>
+          <h1 id="ledger-title">宫廷军功册</h1>
+        </div>
+        <p id="ledger-date">本地军功档案</p>
+      </header>
+      <div class="ledger-tabs" role="tablist" aria-label="宫廷军功册分类">
+        <button id="ledger-tab-overview" role="tab" aria-selected="true" aria-controls="ledger-panel-overview" tabindex="0" type="button">总览</button>
+        <button id="ledger-tab-medals" role="tab" aria-selected="false" aria-controls="ledger-panel-medals" tabindex="-1" type="button">勋章</button>
+        <button id="ledger-tab-archive" role="tab" aria-selected="false" aria-controls="ledger-panel-archive" tabindex="-1" type="button">秘密档案</button>
+      </div>
+      <section id="ledger-panel-overview" class="ledger-panel" role="tabpanel" aria-labelledby="ledger-tab-overview" tabindex="0">
+        <section class="ledger-milestone-status" aria-label="军功里程碑状态">
+          <p><span>当前称号</span><strong id="ledger-active-title">尚未授予</strong></p>
+          <p><span>下一个解锁目标</span><strong id="ledger-next-seal-target">3 枚军功印章</strong></p>
+        </section>
+        <div id="ledger-overview-content" class="ledger-overview-grid"></div>
+      </section>
+      <section id="ledger-panel-medals" class="ledger-panel" role="tabpanel" aria-labelledby="ledger-tab-medals" tabindex="0" hidden>
+        <div id="ledger-medals-list" class="ledger-medals-grid"></div>
+      </section>
+      <section id="ledger-panel-archive" class="ledger-panel" role="tabpanel" aria-labelledby="ledger-tab-archive" tabindex="0" hidden>
+        <div id="ledger-archive-grid" class="ledger-archive-grid"></div>
+        <button id="ledger-effect-toggle" class="ledger-effect-toggle" type="button" aria-pressed="false" hidden>帝国晨辉：关闭</button>
+      </section>
     </section>
   </main>
   <main id="game-screen" class="game-screen" hidden>
@@ -85,6 +138,17 @@
       <aside class="right-panel" aria-label="游戏状态">
         <section class="next-panel"><div class="panel-heading">NEXT</div><canvas id="next-canvas" width="120" height="92" aria-label="下一个方块预览"></canvas></section>
         <section class="stats-grid" aria-label="分数统计"><div class="stat score-stat"><span>得分</span><strong id="score">00000000</strong></div><div class="stat"><span>等级</span><strong id="level">1</strong></div><div class="stat"><span>行数</span><strong id="lines">0</strong></div></section>
+        <section id="run-order-card" class="run-order-card" aria-labelledby="run-order-title" hidden>
+          <span class="military-kicker">临场军令</span>
+          <div class="run-order-copy">
+            <h2 id="run-order-title">等待军令</h2>
+            <p id="run-order-description">本局任务将在出征时发布。</p>
+          </div>
+          <strong id="run-order-progress" class="run-order-progress">0 / 0</strong>
+          <div id="run-order-bar" class="run-order-bar" role="progressbar" aria-label="临场军令进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <span class="run-order-fill" aria-hidden="true"></span>
+          </div>
+        </section>
         <section class="record-panel" aria-label="当前模式纪录与吉尼斯挑战进度">
           <div><span>当前模式纪录</span><strong id="mode-best-score">0</strong></div>
           <div><span>吉尼斯挑战进度</span><strong id="guinness-game-progress">0.00%</strong></div>
@@ -107,6 +171,10 @@
       </aside>
     </div>
   </main>
+  <section id="military-feedback" class="military-feedback" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <strong id="military-feedback-title"></strong>
+    <span id="military-feedback-detail"></span>
+  </section>
   <section id="rules-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rules-title" hidden>
     <div class="dialogue-card rules-card">
       <span class="modal-code">MISSION PROTOCOL</span>
@@ -119,6 +187,17 @@
         <section id="rules-endless-details" hidden><h3>经典计分与结束</h3><p id="rules-endless-description">单行 100 · 双行 300 · 三行 500 · 四行 800，均乘当前等级；每累计 10 行提升等级；方块顶出即结束。</p></section>
         <section><h3>世界规则</h3><p id="rules-world-special"></p></section>
       </div>
+      <fieldset id="rules-endless-achievement-choice" class="rules-endless-achievement-choice" hidden>
+        <legend>无尽模式成就</legend>
+        <label>
+          <input id="endless-achievements-pure" type="radio" name="endless-achievement-mode" value="pure">
+          <span><strong>纯净无尽</strong><small>只记录分数与最高纪录，不累计成就</small></span>
+        </label>
+        <label>
+          <input id="endless-achievements-military" type="radio" name="endless-achievement-mode" value="military">
+          <span><strong>军功无尽</strong><small>保留今日密令、勋章与奖励提示</small></span>
+        </label>
+      </fieldset>
       <div class="rules-actions">
         <button id="rules-clear-toggle" type="button" aria-pressed="true">成就后清空棋盘：开启</button>
         <button id="rules-confirm" type="button">了解规则，进入序章</button>

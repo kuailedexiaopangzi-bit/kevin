@@ -2,6 +2,56 @@
   'use strict';
   var Engine = global.TetrisEngine; var Story = global.TetrisStory; var Controller = global.TetrisController;
   var Modes = global.TetrisModeCore; var Records = global.TetrisScoreRecords; var EasterEggs = global.TetrisEasterEggs;
+  var appNonceCounter = 0;
+  var challengeEntropyCounter = 0;
+  function createChallengeRandom(windowRef) {
+    var lastFallbackTick = 0;
+    return function () {
+      var cryptoRef = windowRef && windowRef.crypto;
+      try {
+        if (cryptoRef && typeof cryptoRef.getRandomValues === 'function') {
+          var values = new Uint32Array(1);
+          cryptoRef.getRandomValues(values);
+          return values[0] / 4294967296;
+        }
+      } catch (cryptoError) { /* fall through to clock entropy */ }
+      var timeOrigin = windowRef && windowRef.performance && Number(windowRef.performance.timeOrigin);
+      var highResolutionNow = windowRef && windowRef.performance && typeof windowRef.performance.now === 'function'
+        ? Number(windowRef.performance.now())
+        : NaN;
+      var clock = Number.isFinite(timeOrigin) && Number.isFinite(highResolutionNow)
+        ? timeOrigin + highResolutionNow
+        : Date.now();
+      var tick = Number.isFinite(clock) ? Math.floor(clock * 1000) : Date.now();
+      lastFallbackTick = Math.max(lastFallbackTick + 1, tick);
+      challengeEntropyCounter += 1;
+      var mixed = (lastFallbackTick ^ Math.floor(lastFallbackTick / 4294967296) ^
+        Math.imul(challengeEntropyCounter, 2654435761)) >>> 0;
+      return mixed / 4294967296;
+    };
+  }
+  function createRunIdNonce(windowRef, supplied) {
+    if (typeof supplied === 'string' && supplied) return supplied;
+    var cryptoRef = windowRef && windowRef.crypto;
+    try {
+      if (cryptoRef && typeof cryptoRef.randomUUID === 'function') return cryptoRef.randomUUID();
+      if (cryptoRef && typeof cryptoRef.getRandomValues === 'function') {
+        var bytes = new Uint32Array(4);
+        cryptoRef.getRandomValues(bytes);
+        return Array.prototype.map.call(bytes, function (value) {
+          return value.toString(16).padStart(8, '0');
+        }).join('');
+      }
+    } catch (cryptoError) { /* fall through to a non-game RNG */ }
+    var timeOrigin = windowRef && windowRef.performance && Number(windowRef.performance.timeOrigin);
+    var highResolutionNow = windowRef && windowRef.performance && typeof windowRef.performance.now === 'function'
+      ? Number(windowRef.performance.now())
+      : Date.now();
+    appNonceCounter += 1;
+    return String(Number.isFinite(timeOrigin) ? timeOrigin : Date.now()) + '-' +
+      String(Number.isFinite(highResolutionNow) ? highResolutionNow : Date.now()) + '-' +
+      String(Date.now()) + '-' + String(appNonceCounter);
+  }
   function createApp(documentRef, windowRef, options) {
     var settings = options || {}; var random = settings.random || Math.random;
     var now = settings.now || function () { return windowRef.performance && windowRef.performance.now ? windowRef.performance.now() : Date.now(); };
@@ -11,6 +61,43 @@
     var storage = null; var storageAvailable = true;
     try { storage = windowRef.localStorage || null; storageAvailable = Boolean(storage); } catch (storageError) { storage = null; storageAvailable = false; }
     var scoreRecords = Records.createModeScoreRecords(storage);
+    var Challenges = global.TetrisChallengeCore;
+    var Ledger = global.TetrisMilitaryLedgerStore;
+    var LedgerUI = global.TetrisMilitaryLedgerUI;
+    var Preference = global.TetrisEndlessAchievementPreference;
+    var endlessPreferenceStore = Preference.createStore(settings.endlessPreferenceStorage || storage);
+    var endlessMilitaryPreference = endlessPreferenceStore.get();
+    var pendingEndlessMilitaryPreference = endlessMilitaryPreference;
+    var runAchievementsEnabled = false;
+    var challengeRandom = typeof settings.challengeRandom === 'function'
+      ? settings.challengeRandom
+      : createChallengeRandom(windowRef);
+    var runIdNonce = createRunIdNonce(windowRef, settings.runIdNonce);
+    var dateProvider = typeof settings.dateProvider === 'function'
+      ? settings.dateProvider
+      : function () { return new Date(); };
+    var ledgerStore = Ledger.createLedgerStore(settings.ledgerStorage || storage);
+    var ledgerPresenter = LedgerUI.createPresenter(documentRef);
+    var ledgerState = ledgerStore.getState();
+    var imperialGlowEnabled = ledgerState.unlocks.activeEffect === 'effect-imperial-glow';
+    var todayKey = '';
+    var dailyChallenge = null;
+    var runSerial = 0;
+    var challengeTracker = null;
+    var runEnded = true;
+    var recentMilitaryReward = '';
+    var militaryRewardQueue = [];
+    var militaryFeedbackTimer = null;
+    var militaryFeedbackActive = false;
+    var militaryFeedbackReward = null;
+    var militaryPresentedRewards = [];
+    var militarySoundEvents = [];
+    var ledgerCollectionsDirty = true;
+    var REWARD_PRIORITY = { run: 0, daily: 1, medal: 2, unlock: 3 };
+    var DEFAULT_MILITARY_FEEDBACK_DURATIONS = { run: 1200, daily: 1500, medal: 1700, unlock: 1700 };
+    var suppliedFeedbackDurations = settings.militaryFeedbackDurations || {};
+    var militaryEventStats = { itemEvents: 0, chapterEvents: 0, runEndedEvents: 0 };
+    var unbindLedgerNavigation = function () {};
     function byId(id) { return documentRef.getElementById(id); }
     var ui = {
       menu: byId('menu-screen'), game: byId('game-screen'), endlessMode: byId('endless-mode'), storyMode: byId('story-mode'),
@@ -25,6 +112,8 @@
       rules: byId('rules-modal'), rulesWorldName: byId('rules-world-name'), rulesWorldObjective: byId('rules-world-objective'),
       rulesWorldSpecial: byId('rules-world-special'), rulesStoryAchievements: byId('rules-story-achievements'),
       rulesEndlessDetails: byId('rules-endless-details'), rulesEndlessDescription: byId('rules-endless-description'),
+      rulesEndlessAchievementChoice: byId('rules-endless-achievement-choice'), endlessAchievementsPure: byId('endless-achievements-pure'),
+      endlessAchievementsMilitary: byId('endless-achievements-military'),
       rulesClearToggle: byId('rules-clear-toggle'), rulesConfirm: byId('rules-confirm'),
       achievementReset: byId('achievement-reset-btn'), dialogue: byId('dialogue'),
       dialogueTitle: byId('dialogue-title'), dialogueText: byId('dialogue-text'), dialogueConfirm: byId('dialogue-confirm'),
@@ -42,12 +131,226 @@
     var itemDrawerOpen = false;
     var runState = EasterEggs.createRunState(); var easterEggTimer = null; var itemFeedbackTimer = null; var destroyed = false;
     var elapsedDrop = 0; var lastFrame = now(); var frameId = null; var audioContext = null; var hardDropAnimation = null;
-    var highestChapter = 0; var modalRestoreFocus = null;
-    if (ui.storageWarning) ui.storageWarning.hidden = storageAvailable;
+    var highestChapter = Story.loadCampaignProgress(storage); var modalRestoreFocus = null;
+    function syncStorageWarning() {
+      if (ui.storageWarning) {
+        ui.storageWarning.hidden = Boolean(storageAvailable && ledgerStore.isPersistent());
+      }
+    }
+    syncStorageWarning();
     function guardAfterDestroy(handler) {
       return function () { if (destroyed) return; return handler.apply(this, arguments); };
     }
     function announce(message) { if (ui.live) ui.live.textContent = message; }
+    function refreshDailyOrder() {
+      var nextDateKey = Challenges.getLocalDateKey(dateProvider());
+      var sameDate = ledgerState.daily.dateKey === nextDateKey;
+      var storedDailyId = sameDate ? ledgerState.daily.challengeId : '';
+      var nextDailyChallenge = Challenges.createDailyChallenge({
+        dateKey: nextDateKey,
+        catalogVersion: Challenges.DAILY_CATALOG_VERSION,
+        storedId: storedDailyId
+      });
+      var sameTask = sameDate && ledgerState.daily.challengeId === nextDailyChallenge.id;
+      todayKey = nextDateKey;
+      dailyChallenge = nextDailyChallenge;
+      if (!sameTask) {
+        ledgerState.daily = {
+          dateKey: todayKey,
+          challengeId: dailyChallenge.id,
+          progress: 0,
+          completed: false
+        };
+        ledgerState = ledgerStore.save(ledgerState);
+        syncStorageWarning();
+        ledgerCollectionsDirty = true;
+      }
+      return dailyChallenge;
+    }
+    function buildChallengeProfile() {
+      var stats = ledgerState.stats || {};
+      return {
+        endlessBest: scoreRecords.getModeBest('endless'),
+        storyBest: scoreRecords.getModeBest('story'),
+        highestChapter: Math.max(highestChapter, Story.loadCampaignProgress(storage)),
+        highestLevel: stats.highestLevel,
+        tetrises: stats.tetrises,
+        bestCombo: stats.bestCombo,
+        perfectClears: stats.perfectClears
+      };
+    }
+    function rewardLabel(reward) {
+      if (!reward) return '';
+      if (reward.type === 'daily') return '今日密令完成';
+      if (reward.type === 'run') return '临场军令完成';
+      if (reward.type === 'medal') return reward.tier + ' · ' + reward.category;
+      if (reward.type === 'unlock') return '秘密档案已解锁';
+      return '军功已记录';
+    }
+    function militaryFeedbackDuration(type) {
+      var supplied = Number(suppliedFeedbackDurations[type]);
+      return Number.isFinite(supplied) && supplied >= 0
+        ? supplied
+        : DEFAULT_MILITARY_FEEDBACK_DURATIONS[type] || 1700;
+    }
+    function processMilitaryRewardQueue() {
+      if (destroyed || militaryFeedbackActive || !militaryRewardQueue.length) return;
+      var reward = militaryRewardQueue.shift();
+      militaryFeedbackActive = true;
+      militaryFeedbackReward = reward;
+      militaryPresentedRewards.push(reward.type);
+      recentMilitaryReward = rewardLabel(reward);
+      ledgerCollectionsDirty = true;
+      ledgerPresenter.showFeedback(Object.assign({}, reward, { reducedMotion: prefersReducedMotion() }));
+      try { playMilitaryRewardSound(reward); } catch (audioError) { /* feedback always advances */ }
+      var schedule = windowRef.setTimeout || global.setTimeout;
+      if (!schedule) {
+        ledgerPresenter.hideFeedback();
+        militaryFeedbackActive = false;
+        militaryFeedbackReward = null;
+        processMilitaryRewardQueue();
+        return;
+      }
+      militaryFeedbackTimer = schedule(guardAfterDestroy(function () {
+        militaryFeedbackTimer = null;
+        ledgerPresenter.hideFeedback();
+        militaryFeedbackActive = false;
+        militaryFeedbackReward = null;
+        processMilitaryRewardQueue();
+      }), militaryFeedbackDuration(reward.type));
+    }
+    function enqueueMilitaryRewards(rewards) {
+      if (!Array.isArray(rewards) || !rewards.length) return;
+      var batch = rewards.map(function (reward, index) {
+        return { reward: Object.assign({}, reward), index: index };
+      });
+      batch.sort(function (left, right) {
+        var leftPriority = Object.prototype.hasOwnProperty.call(REWARD_PRIORITY, left.reward.type) ? REWARD_PRIORITY[left.reward.type] : 99;
+        var rightPriority = Object.prototype.hasOwnProperty.call(REWARD_PRIORITY, right.reward.type) ? REWARD_PRIORITY[right.reward.type] : 99;
+        return leftPriority - rightPriority || left.index - right.index;
+      });
+      batch.forEach(function (entry) { militaryRewardQueue.push(entry.reward); });
+      processMilitaryRewardQueue();
+    }
+    function clearPendingMilitaryFeedback() {
+      if (militaryFeedbackTimer !== null) {
+        var cancelFeedback = windowRef.clearTimeout || global.clearTimeout;
+        if (cancelFeedback) cancelFeedback(militaryFeedbackTimer);
+        militaryFeedbackTimer = null;
+      }
+      militaryRewardQueue = [];
+      militaryFeedbackActive = false;
+      militaryFeedbackReward = null;
+      ledgerPresenter.hideFeedback();
+    }
+    function dailyDisplayProgress() {
+      if (!dailyChallenge) return 0;
+      var tracker = challengeTracker && challengeTracker.dailyDateKey === todayKey
+        ? challengeTracker
+        : { dailyProgress: ledgerState.daily.progress };
+      return Challenges.getProgress(dailyChallenge, tracker);
+    }
+    function chapterArchive() {
+      return Story.CAMPAIGN.chapters.map(function (chapter, index) {
+        var reward = Story.getCampaignReward(index);
+        if (!reward) return null;
+        return {
+          id: 'chapter-' + index,
+          artId: reward.artId,
+          title: reward.label,
+          description: reward.description,
+          unlocked: highestChapter >= index,
+          threshold: index + 1
+        };
+      }).filter(Boolean);
+    }
+    function renderMilitaryUI(forceLedgerCollections) {
+      if (!dailyChallenge) return;
+      var dailyProgress = dailyDisplayProgress();
+      var runChallenge = challengeTracker && challengeTracker.runChallenge;
+      var unlocks = ledgerState.unlocks || {};
+      ledgerPresenter.renderMenu({
+        title: dailyChallenge.title,
+        description: dailyChallenge.description,
+        progress: dailyProgress,
+        target: dailyChallenge.target,
+        completed: ledgerState.daily.completed,
+        seals: ledgerState.seals.total,
+        activeBadge: unlocks.badges && unlocks.badges.length ? unlocks.badges[unlocks.badges.length - 1] : ''
+      });
+      ledgerPresenter.renderRun(modeId && runChallenge ? {
+        title: runChallenge.title,
+        description: runChallenge.description,
+        progress: Challenges.getProgress(runChallenge, challengeTracker),
+        target: runChallenge.target,
+        completed: challengeTracker.runCompleted,
+        mode: runChallenge.mode
+      } : null);
+      if (!forceLedgerCollections &&
+          (!ledgerCollectionsDirty || !ledgerPresenter.isLedgerOpen())) return;
+      ledgerPresenter.renderLedger({
+        dateKey: todayKey,
+        daily: {
+          title: dailyChallenge.title,
+          description: dailyChallenge.description,
+          progress: dailyProgress,
+          target: dailyChallenge.target,
+          completed: ledgerState.daily.completed
+        },
+        seals: ledgerState.seals,
+        medals: ledgerState.medals,
+        unlocks: unlocks,
+        chapters: chapterArchive(),
+        activeTitle: unlocks.titles && unlocks.titles.length ? unlocks.titles[unlocks.titles.length - 1] : '',
+        activeBadge: unlocks.badges && unlocks.badges.length ? unlocks.badges[unlocks.badges.length - 1] : '',
+        activeEffect: unlocks.activeEffect || '',
+        recentReward: recentMilitaryReward
+      });
+      ledgerCollectionsDirty = false;
+    }
+    function emitChallengeEvent(event) {
+      if (!challengeTracker) return [];
+      if (event && event.type === 'item-used') militaryEventStats.itemEvents += 1;
+      if (event && event.type === 'chapter-advanced') militaryEventStats.chapterEvents += 1;
+      if (event && event.type === 'run-ended') militaryEventStats.runEndedEvents += 1;
+      var reduced = Challenges.applyEvent(challengeTracker, event);
+      challengeTracker = reduced.tracker;
+      var committed = ledgerStore.commit({
+        dateKey: todayKey,
+        daily: {
+          dateKey: todayKey,
+          challengeId: dailyChallenge.id,
+          progress: challengeTracker.dailyProgress,
+          completed: challengeTracker.dailyCompleted
+        },
+        completions: reduced.completions,
+        statsDelta: reduced.statsDelta
+      });
+      ledgerState = committed.state;
+      syncStorageWarning();
+      ledgerCollectionsDirty = true;
+      enqueueMilitaryRewards(committed.rewards);
+      renderMilitaryUI();
+      return committed.rewards;
+    }
+    function endMilitaryRun(reason) {
+      if (!challengeTracker || runEnded) return;
+      runEnded = true;
+      emitChallengeEvent({ type: 'run-ended', reason: reason });
+    }
+    function toggleImperialGlow() {
+      var effectId = 'effect-imperial-glow';
+      if (!ledgerState.unlocks.effects || ledgerState.unlocks.effects.indexOf(effectId) === -1) return;
+      ledgerState = ledgerStore.setActiveEffect(ledgerState.unlocks.activeEffect === effectId ? '' : effectId);
+      syncStorageWarning();
+      ledgerCollectionsDirty = true;
+      imperialGlowEnabled = ledgerState.unlocks.activeEffect === effectId;
+      ledgerPresenter.renderEffectToggle(ledgerState.unlocks);
+      renderMilitaryUI();
+      drawBoard();
+      drawNext();
+      announce('帝国晨辉已' + (imperialGlowEnabled ? '开启' : '关闭'));
+    }
     function focusGameCanvas() {
       if (!ui.gameCanvas || !ui.gameCanvas.focus) return;
       try { ui.gameCanvas.focus({ preventScroll: true }); }
@@ -129,11 +432,13 @@
         return;
       }
       itemState = Modes.markItemUsed(itemState, 'clearance'); closeItemDrawerAfterUse(); playTone(392, 0.12);
+      emitChallengeEvent({ type: 'item-used', itemId: 'clearance' });
       showItemFeedback('clearance', '清障令已生效', '最低锁定行已移除'); announce('清障令已移除最低非空行'); updateUI();
     }
     function useHourglass() {
       if (!canUseStoryItem() || itemState.hourglassUsed) return;
       itemState = Modes.startHourglass(itemState); closeItemDrawerAfterUse(); elapsedDrop = 0; playTone(293.66, 0.16);
+      emitChallengeEvent({ type: 'item-used', itemId: 'hourglass' });
       showItemFeedback('hourglass', '白夜沙漏已启动', '自动下落减慢八秒'); announce('白夜沙漏启动，下落减慢八秒'); updateUI();
     }
     function useSwap() {
@@ -141,6 +446,7 @@
       var result = engine.swapCurrentWithNext();
       if (!result.swapped) { announce('顶部空间不足，换位令未使用'); return; }
       itemState = Modes.markItemUsed(itemState, 'swap'); closeItemDrawerAfterUse(); elapsedDrop = 0; playTone(493.88, 0.14);
+      emitChallengeEvent({ type: 'item-used', itemId: 'swap' });
       showItemFeedback('swap', '换位令已生效', '当前与下一个方块已交换'); announce('换位令已交换当前与下一个方块'); updateUI();
     }
     function clearSecretBuffer() { runState.secretBuffer = ''; }
@@ -230,10 +536,39 @@
         nodes.forEach(function (node) { node.oscillator.start(node.start); node.oscillator.stop(node.end); });
       } catch (startError) { cleanupAudioNodes(nodes); }
     }
+    function playGoldSealChime(offset) {
+      var startOffset = typeof offset === 'number' ? offset : 0;
+      scheduleTone(659.25, startOffset, 0.12, 0.04);
+      scheduleTone(783.99, startOffset + 0.12, 0.12, 0.042);
+      scheduleTone(987.77, startOffset + 0.24, 0.15, 0.045);
+      scheduleTone(1318.51, startOffset + 0.39, 0.22, 0.05);
+    }
+    function playMilitaryRewardSound(reward) {
+      var type = reward && reward.type;
+      if (!Object.prototype.hasOwnProperty.call(REWARD_PRIORITY, type)) return;
+      militarySoundEvents.push(type);
+      ensureAudioContext();
+      if (type === 'run') {
+        scheduleTone(523.25, 0, 0.1, 0.038);
+        scheduleTone(659.25, 0.11, 0.1, 0.04);
+        scheduleTone(783.99, 0.22, 0.14, 0.044);
+      } else if (type === 'daily') {
+        playGoldSealChime(0);
+      } else if (type === 'medal') {
+        playVictoryFanfare();
+      } else if (type === 'unlock') {
+        playGoldSealChime(0);
+        scheduleTone(1567.98, 0.58, 0.28, 0.055);
+      }
+    }
     var COLORS = { I: '#32e8ff', J: '#5277ff', L: '#ff9d34', O: '#ffe65a', S: '#62f58c', T: '#c56cff', Z: '#ff5478' };
     function drawBlock(context, x, y, size, cell, alpha) {
       var inset = Math.max(1, size * 0.08); context.save(); context.globalAlpha = typeof alpha === 'number' ? alpha : 1;
       context.fillStyle = COLORS[cell.type] || '#fff'; context.shadowColor = COLORS[cell.type] || '#fff'; context.shadowBlur = size * 0.24;
+      if (imperialGlowEnabled) {
+        context.shadowColor = '#ffd66b';
+        context.shadowBlur = size * 0.42;
+      }
       context.fillRect(x + inset, y + inset, size - inset * 2, size - inset * 2); context.shadowBlur = 0;
       context.fillStyle = 'rgba(255,255,255,.35)'; context.fillRect(x + inset * 1.5, y + inset * 1.5, size - inset * 3, Math.max(1, size * 0.1));
       context.strokeStyle = 'rgba(255,255,255,.5)'; context.lineWidth = Math.max(1, size * 0.045);
@@ -286,7 +621,13 @@
     function updateUI() {
       syncScoreRecord();
       renderScoreRecords();
-      if (!modeId) { if (ui.menu) ui.menu.hidden = false; if (ui.game) ui.game.hidden = true; if (ui.itemDrawerToggle) ui.itemDrawerToggle.hidden = true; return; }
+      if (!modeId) {
+        if (ui.menu) ui.menu.hidden = false;
+        if (ui.game) ui.game.hidden = true;
+        if (ui.itemDrawerToggle) ui.itemDrawerToggle.hidden = true;
+        renderMilitaryUI();
+        return;
+      }
       if (ui.menu) ui.menu.hidden = true; if (ui.game) ui.game.hidden = false;
       if (ui.worldName) ui.worldName.textContent = modeId === 'endless' ? '无尽模式' : '剧情模式';
       if (storyState) {
@@ -317,7 +658,10 @@
       if (ui.achievementReset) { ui.achievementReset.hidden = !mode.story; ui.achievementReset.disabled = rulesOpen || dialogueOpen || endingOpen || gameOver; }
       if (ui.rulesClearToggle) ui.rulesClearToggle.hidden = !mode.story;
       if (ui.bestChapter) ui.bestChapter.textContent = mode.story ? '最高章节 ' + (highestChapter + 1) + ' / 6' : '经典生存';
-      if (documentRef.body && documentRef.body.dataset) documentRef.body.dataset.mode = modeId; drawBoard(); drawNext();
+      if (documentRef.body && documentRef.body.dataset) documentRef.body.dataset.mode = modeId;
+      drawBoard();
+      drawNext();
+      renderMilitaryUI();
     }
     function setBackgroundInert(value) {
       if (ui.menu) ui.menu.inert = Boolean(value);
@@ -368,16 +712,28 @@
       if (ui.rulesStoryAchievements) ui.rulesStoryAchievements.hidden = !mode.story;
       if (ui.rulesEndlessDetails) ui.rulesEndlessDetails.hidden = mode.story;
       if (ui.rulesEndlessDescription) ui.rulesEndlessDescription.textContent = '单行 100 · 双行 300 · 三行 500 · 四行 800，均乘当前等级；每累计 10 行提升等级；方块顶出即结束。';
+      if (ui.rulesEndlessAchievementChoice) ui.rulesEndlessAchievementChoice.hidden = mode.story;
+      if (!mode.story) {
+        pendingEndlessMilitaryPreference = endlessMilitaryPreference;
+        if (ui.endlessAchievementsPure) ui.endlessAchievementsPure.checked = !pendingEndlessMilitaryPreference;
+        if (ui.endlessAchievementsMilitary) ui.endlessAchievementsMilitary.checked = pendingEndlessMilitaryPreference;
+      }
       if (ui.rulesConfirm) ui.rulesConfirm.textContent = mode.story ? '了解规则，进入序章' : '开始无尽模式';
       announce(mode.story ? '作战规则已打开，成就重整' + (achievementClearEnabled ? '开启' : '关闭') : '无尽规则已打开'); updateUI();
-      var firstRuleControl = mode.story ? ui.rulesClearToggle : ui.rulesConfirm;
+      var firstRuleControl = mode.story ? ui.rulesClearToggle : pendingEndlessMilitaryPreference ? ui.endlessAchievementsMilitary : ui.endlessAchievementsPure;
       if (firstRuleControl && firstRuleControl.focus) firstRuleControl.focus();
     }
     function closeRules() { if (!rulesOpen) return; confirmRules(); }
     function confirmRules() {
       ensureAudioContext(); rulesOpen = false; if (ui.rules) ui.rules.hidden = true; setBackgroundInert(false);
       if (mode && mode.story) showDialogue(0);
-      else { setPauseReason(null); elapsedDrop = 0; lastFrame = now(); announce('无尽模式开始'); updateUI(); focusGameCanvas(); }
+      else {
+        endlessMilitaryPreference = endlessPreferenceStore.set(pendingEndlessMilitaryPreference);
+        runAchievementsEnabled = endlessMilitaryPreference;
+        if (!runAchievementsEnabled) clearPendingMilitaryFeedback();
+        if (!challengeTracker) configureChallengeTracker();
+        setPauseReason(null); elapsedDrop = 0; lastFrame = now(); announce('无尽模式开始'); updateUI(); focusGameCanvas();
+      }
     }
     function hasOrdinaryDialogueUI() {
       return Boolean(ui.dialogue && ui.dialogueTitle && ui.dialogueText && ui.dialogueConfirm);
@@ -413,7 +769,7 @@
       if (!storyState || !storyState.completed || gameOver) return;
       var chapter = Story.CAMPAIGN.chapters[storyState.chapter];
       if (!chapter || !hasEndingUI()) {
-        var finalScore = engine.score; syncScoreRecord(); renderScoreRecords(); returnToMenu(); modalRestoreFocus = null;
+        var finalScore = engine.score; syncScoreRecord(); renderScoreRecords(); returnToMenu(null, 'story-settlement'); modalRestoreFocus = null;
         announce('结局界面暂不可用，剧情已保存；最终得分 ' + finalScore + '，已安全返回模式选择');
         return false;
       }
@@ -438,7 +794,7 @@
     }
     function settleEnding() {
       if (!endingOpen) return;
-      var finalScore = engine.score; syncScoreRecord(); renderScoreRecords(); returnToMenu('剧情结算完成，最终得分 ' + finalScore);
+      var finalScore = engine.score; syncScoreRecord(); renderScoreRecords(); returnToMenu('剧情结算完成，最终得分 ' + finalScore, 'story-settlement');
     }
     function closeDialogue() {
       if (!dialogueOpen || endingOpen) return; dialogueOpen = false; if (ui.dialogue) ui.dialogue.hidden = true; if (!gameOver) setPauseReason(null); setBackgroundInert(false);
@@ -447,6 +803,7 @@
     }
     function handleGameOver() {
       cancelHardDropAnimation();
+      endMilitaryRun('game-over');
       gameOver = true; engine.gameOver = true; setPauseReason('game-over'); rulesOpen = false; endingOpen = false; dialogueOpen = false; modalRestoreFocus = ui.gameCanvas || documentRef.activeElement; setBackgroundInert(true);
       if (ui.rules) ui.rules.hidden = true; if (ui.dialogue) ui.dialogue.hidden = true; if (ui.gameOver) ui.gameOver.hidden = false;
       if (ui.finalScore) ui.finalScore.textContent = String(engine.score); announce('游戏结束，最终得分 ' + engine.score); updateUI();
@@ -460,6 +817,13 @@
       var chapterResult = Story.advanceCampaignIfReady(storyState); storyState = chapterResult.state;
       if (chapterResult.advanced) {
         highestChapter = Story.saveCampaignProgress(storyState.chapter, storage, highestChapter);
+        ledgerCollectionsDirty = true;
+        emitChallengeEvent({
+          type: 'chapter-advanced',
+          chapter: storyState.chapter,
+          totalLines: engine.lines,
+          itemsRemaining: ['clearanceUsed', 'hourglassUsed', 'swapUsed'].filter(function (key) { return !itemState[key]; }).length
+        });
         if (progressSettings.suppressDialogue || gameOver) updateUI();
         else if (storyState.completed) openEnding();
         else showDialogue(storyState.chapter);
@@ -474,6 +838,19 @@
       return parts.join('；');
     }
     function handleLockResult(result) {
+      emitChallengeEvent({
+        type: 'piece-locked',
+        linesCleared: result.linesCleared,
+        hardDropPoints: result.distance ? result.distance * 2 : 0,
+        score: engine.score,
+        level: engine.level,
+        totalLines: engine.lines,
+        tetris: Boolean(result.tetris),
+        topDangerBeforeClear: Boolean(result.topDangerBeforeClear),
+        perfectClear: engine.board.every(function (row) {
+          return row.every(function (cell) { return !cell; });
+        })
+      });
       if (result.linesCleared) playTone(result.linesCleared === 4 ? 660 : 440, 0.09);
       if (!mode || !mode.story) {
         if (!engine.spawnNext()) { handleGameOver(); return; }
@@ -535,6 +912,26 @@
       else if (action === 'hardDrop') changed = startHardDrop();
       if (changed && !hardDropAnimation) updateUI();
     }
+    function configureChallengeTracker() {
+      if (!runAchievementsEnabled) {
+        challengeTracker = null;
+        return null;
+      }
+      challengeTracker = Challenges.createTracker({
+        runId: todayKey + ':' + runIdNonce + ':' + runSerial + ':' + modeId,
+        dailyDateKey: todayKey,
+        dailyChallenge: dailyChallenge,
+        dailyProgress: ledgerState.daily.progress,
+        dailyCompleted: ledgerState.daily.completed,
+        runChallenge: Challenges.selectRunChallenge({
+          modeId: modeId,
+          profile: buildChallengeProfile(),
+          random: challengeRandom
+        }),
+        runStartLines: engine.lines
+      });
+      return challengeTracker;
+    }
     function togglePause() {
       if (!modeId || rulesOpen || dialogueOpen || gameOver) return;
       cancelHardDropAnimation();
@@ -544,13 +941,28 @@
     function startMode(id, options) {
       if (destroyed) return;
       var startOptions = options || {}, nextMode = Modes.getMode(id); if (!nextMode) return;
+      endMilitaryRun(startOptions.endReason || 'new-run');
+      refreshDailyOrder();
       cancelHardDropAnimation();
       resetPageScroll();
       modeId = id; mode = nextMode; if (!startOptions.preserveAchievementSetting) setAchievementClearEnabled(true);
       engine = new Engine.GameEngine({ random: random }); api.engine = engine;
       storyState = mode.story ? Story.createCampaignState() : null; itemState = Modes.createItemState();
       runState = EasterEggs.createRunState(); modalRestoreFocus = null; clearItemFeedback(); hideEasterEggBanner();
-      highestChapter = mode.story ? Story.loadCampaignProgress(storage) : 0;
+      highestChapter = Math.max(highestChapter, Story.loadCampaignProgress(storage));
+      runSerial += 1;
+      runEnded = false;
+      pendingEndlessMilitaryPreference = endlessMilitaryPreference;
+      if (mode.story) {
+        runAchievementsEnabled = true;
+        configureChallengeTracker();
+      } else if (startOptions.showRules === false) {
+        runAchievementsEnabled = endlessMilitaryPreference;
+        configureChallengeTracker();
+      } else {
+        runAchievementsEnabled = false;
+        challengeTracker = null;
+      }
       setPauseReason('rules'); rulesOpen = false; dialogueOpen = false; endingOpen = false; gameOver = false; elapsedDrop = 0;
       if (ui.menu) ui.menu.hidden = true; if (ui.game) ui.game.hidden = false; if (ui.rules) ui.rules.hidden = true;
       if (ui.dialogue) ui.dialogue.hidden = true; if (ui.gameOver) ui.gameOver.hidden = true;
@@ -560,16 +972,22 @@
       } else showRules(Boolean(startOptions.unlockAudioOnRulesFallback));
     }
     function chooseMode(id) { startMode(id, { showRules: true, preserveAchievementSetting: false }); }
-    function restart() { if (!modeId) return; startMode(modeId, { showRules: false, preserveAchievementSetting: true }); announce('新一局开始'); }
-    function returnToMenu(finalAnnouncement) {
+    function restart() { if (!modeId) return; startMode(modeId, { showRules: false, preserveAchievementSetting: true, endReason: 'restart' }); announce('新一局开始'); }
+    function returnToMenu(finalAnnouncement, militaryReason) {
       var announcement = typeof finalAnnouncement === 'string' ? finalAnnouncement : '已返回模式选择';
+      endMilitaryRun(militaryReason || 'menu');
       cancelHardDropAnimation();
       modeId = null; mode = null; storyState = null; itemState = Modes.createItemState(); runState = EasterEggs.createRunState(); clearItemFeedback(); hideEasterEggBanner();
+      challengeTracker = null;
       setPauseReason('menu'); rulesOpen = false; dialogueOpen = false; endingOpen = false; gameOver = false;
       setBackgroundInert(false); if (ui.rules) ui.rules.hidden = true; if (ui.dialogue) ui.dialogue.hidden = true; if (ui.gameOver) ui.gameOver.hidden = true; if (ui.menu) ui.menu.hidden = false; if (ui.game) ui.game.hidden = true;
       if (ui.endingActions) ui.endingActions.hidden = true; if (ui.endingContinue) ui.endingContinue.hidden = true; if (ui.endingSettle) ui.endingSettle.hidden = true;
       if (ui.dialogueConfirm) ui.dialogueConfirm.hidden = false; modalRestoreFocus = null;
-      if (documentRef.body && documentRef.body.dataset) documentRef.body.dataset.mode = ''; announce(announcement); if (ui.endlessMode && ui.endlessMode.focus) ui.endlessMode.focus();
+      if (documentRef.body && documentRef.body.dataset) documentRef.body.dataset.mode = '';
+      refreshDailyOrder();
+      renderMilitaryUI();
+      announce(announcement);
+      if (ui.endlessMode && ui.endlessMode.focus) ui.endlessMode.focus();
     }
     function spawnNextPiece() { if (!modeId) return false; var spawned = engine.spawnNext(); if (!spawned) handleGameOver(); else updateUI(); return spawned; }
     function advanceFrame(delta) {
@@ -597,19 +1015,66 @@
     var guardedFrame = guardAfterDestroy(frame);
     function getSnapshot() {
       var challenge = Records.getGuinnessProgress(engine.score);
+      var medals = {};
+      Object.keys(ledgerState.medals).forEach(function (key) {
+        medals[key] = { count: ledgerState.medals[key].count, tier: ledgerState.medals[key].tier };
+      });
+      var unlocks = {
+        collections: ledgerState.unlocks.collections.slice(),
+        titles: ledgerState.unlocks.titles.slice(),
+        badges: ledgerState.unlocks.badges.slice(),
+        effects: ledgerState.unlocks.effects.slice(),
+        activeEffect: ledgerState.unlocks.activeEffect
+      };
+      var militaryStats = Object.assign({}, ledgerState.stats, militaryEventStats);
       return { mode: modeId, storyActive: Boolean(mode && mode.story), chapter: storyState ? storyState.chapter : 0, completed: storyState ? storyState.completed : false,
         score: engine.score, level: engine.level, lines: engine.lines, tetrises: engine.tetrises,
         paused: paused, pauseReason: pauseReason, rulesOpen: rulesOpen, dialogueOpen: dialogueOpen, endingOpen: endingOpen, gameOver: gameOver, achievementClearEnabled: achievementClearEnabled, itemDrawerOpen: itemDrawerOpen,
         secretBuffer: runState.secretBuffer, secretUsed: runState.secretUsed, whiteNightUsed: runState.whiteNightUsed,
         items: copyItemState(), itemState: copyItemState(), modeBest: modeId ? scoreRecords.getModeBest(modeId) : 0, globalBest: scoreRecords.getGlobalBest(),
         guinnessPercent: challenge.percent, guinnessReached: challenge.reached,
-        hardDropAnimating: Boolean(hardDropAnimation), hardDropProgress: hardDropAnimation ? hardDropProgress() : 0 };
+        hardDropAnimating: Boolean(hardDropAnimation), hardDropProgress: hardDropAnimation ? hardDropProgress() : 0, dropElapsed: elapsedDrop,
+        military: {
+          dateKey: todayKey,
+          dailyTaskId: dailyChallenge && dailyChallenge.id,
+          dailyProgress: challengeTracker ? challengeTracker.dailyProgress : ledgerState.daily.progress,
+          dailyCompleted: ledgerState.daily.completed,
+          runTaskId: challengeTracker && challengeTracker.runChallenge && challengeTracker.runChallenge.id,
+          runProgress: challengeTracker ? Challenges.getProgress(challengeTracker.runChallenge, challengeTracker) : 0,
+          runCompleted: Boolean(challengeTracker && challengeTracker.runCompleted),
+          runId: challengeTracker && challengeTracker.runId,
+          achievementsEnabled: runAchievementsEnabled,
+          endlessMilitaryPreference: endlessMilitaryPreference,
+          seals: ledgerState.seals.total,
+          medals: medals,
+          unlocks: unlocks,
+          rewardQueue: {
+            activeType: militaryFeedbackReward ? militaryFeedbackReward.type : null,
+            pendingTypes: militaryRewardQueue.map(function (reward) { return reward.type; }),
+            presentedTypes: militaryPresentedRewards.slice()
+          },
+          soundEvents: militarySoundEvents.slice(),
+          stats: militaryStats
+        } };
     }
     function onBlur() {
       if (modeId && !rulesOpen && !dialogueOpen && !gameOver && (!paused || pauseReason === 'manual')) {
         cancelHardDropAnimation();
         setPauseReason('blur'); elapsedDrop = 0; announce('窗口失去焦点，游戏已暂停'); updateUI();
       }
+    }
+    function refreshDailyOrderWhenInactive() {
+      if (modeId) return;
+      refreshDailyOrder();
+      renderMilitaryUI();
+    }
+    function onVisibilityChange() {
+      if (documentRef.hidden) onBlur();
+      else refreshDailyOrderWhenInactive();
+    }
+    function onPageHide(event) {
+      if (event && event.persisted) return;
+      endMilitaryRun('pagehide');
     }
     function trigger1762Secret() {
       var removal = engine.removeLowestOccupiedRow();
@@ -634,7 +1099,11 @@
       if (handleSecretKey(event)) return;
       var key = event.key || event.code;
       if (key === 'Tab' && (rulesOpen || dialogueOpen || endingOpen || gameOver)) {
-        var controls = rulesOpen ? [ui.rulesClearToggle, ui.rulesConfirm] : endingOpen ? [ui.endingContinue, ui.endingSettle] : dialogueOpen ? [ui.dialogueConfirm] : [ui.gameOverRestart, ui.gameOverMenu];
+        var controls = rulesOpen
+          ? mode && mode.story
+            ? [ui.rulesClearToggle, ui.rulesConfirm]
+            : [ui.endlessAchievementsPure, ui.endlessAchievementsMilitary, ui.rulesConfirm]
+          : endingOpen ? [ui.endingContinue, ui.endingSettle] : dialogueOpen ? [ui.dialogueConfirm] : [ui.gameOverRestart, ui.gameOverMenu];
         controls = controls.filter(function (control) { return control && !control.hidden && !control.disabled; }); if (!controls.length) return;
         var index = controls.indexOf(documentRef.activeElement); var nextIndex;
         if (event.shiftKey) nextIndex = index <= 0 ? controls.length - 1 : index - 1;
@@ -659,6 +1128,12 @@
     listen(ui.endlessMode, 'click', function () { startMode('endless', { showRules: true, preserveAchievementSetting: false, unlockAudioOnRulesFallback: true }); });
     listen(ui.storyMode, 'click', function () { startMode('story', { showRules: true, preserveAchievementSetting: false, unlockAudioOnRulesFallback: true }); });
     listen(ui.rulesClearToggle, 'click', toggleAchievementClear);
+    listen(ui.endlessAchievementsPure, 'change', function () {
+      if (!ui.endlessAchievementsPure.checked) return;
+      pendingEndlessMilitaryPreference = false;
+      clearPendingMilitaryFeedback();
+    });
+    listen(ui.endlessAchievementsMilitary, 'change', function () { if (ui.endlessAchievementsMilitary.checked) pendingEndlessMilitaryPreference = true; });
     listen(ui.rulesConfirm, 'click', confirmRules);
     listen(ui.itemClearance, 'click', useClearance);
     listen(ui.itemHourglass, 'click', useHourglass);
@@ -671,14 +1146,29 @@
     listen(ui.restart, 'click', restart); listen(ui.menuButton, 'click', returnToMenu);
     listen(ui.gameOverRestart, 'click', restart); listen(ui.gameOverMenu, 'click', returnToMenu);
     listen(windowRef, 'blur', onBlur);
-    listen(documentRef, 'visibilitychange', function () { if (documentRef.hidden) onBlur(); });
+    listen(windowRef, 'focus', refreshDailyOrderWhenInactive);
+    listen(windowRef, 'pagehide', onPageHide);
+    listen(documentRef, 'visibilitychange', onVisibilityChange);
     listen(documentRef, 'keydown', onModalKeyDown);
     var unbindControls = Controller.bindControls(documentRef, guardAfterDestroy(processAction), { now: now, duplicateWindow: 90 });
     function destroy() {
       if (destroyed) return;
+      endMilitaryRun('destroy');
+      returnToMenu();
+      if (militaryFeedbackTimer !== null) {
+        var cancelFeedback = windowRef.clearTimeout || global.clearTimeout;
+        if (cancelFeedback) cancelFeedback(militaryFeedbackTimer);
+        militaryFeedbackTimer = null;
+      }
+      militaryRewardQueue = [];
+      militaryFeedbackActive = false;
+      militaryFeedbackReward = null;
+      ledgerPresenter.hideFeedback();
       destroyed = true; setItemDrawerOpen(false); cancelHardDropAnimation(); unbindControls(); unbindDirectListeners();
       if (frameId !== null && windowRef.cancelAnimationFrame) windowRef.cancelAnimationFrame(frameId); frameId = null;
-      returnToMenu(); highestChapter = 0; achievementClearEnabled = true; elapsedDrop = 0;
+      unbindLedgerNavigation();
+      ledgerPresenter.destroy();
+      highestChapter = 0; achievementClearEnabled = true; elapsedDrop = 0;
       if (ui.pauseOverlay) ui.pauseOverlay.hidden = true; if (ui.itemPanel) ui.itemPanel.hidden = true; if (ui.storyPanel) ui.storyPanel.hidden = true;
     }
     var api = { engine: engine, chooseMode: guardAfterDestroy(chooseMode), startMode: guardAfterDestroy(startMode), showRules: guardAfterDestroy(showRules), closeRules: guardAfterDestroy(closeRules),
@@ -686,6 +1176,22 @@
       continueAfterEnding: guardAfterDestroy(continueAfterEnding), settleEnding: guardAfterDestroy(settleEnding),
       applyProgress: guardAfterDestroy(applyProgress), advanceFrame: guardAfterDestroy(advanceFrame), spawnNextPiece: guardAfterDestroy(spawnNextPiece), handleGameOver: guardAfterDestroy(handleGameOver), getSnapshot: getSnapshot,
       destroy: destroy };
+    refreshDailyOrder();
+    if (settings.bindLedgerNavigation !== false) {
+      unbindLedgerNavigation = ledgerPresenter.bindNavigation({
+        onOpen: function () {
+          refreshDailyOrder();
+          renderMilitaryUI(true);
+          announce('宫廷军功册已打开');
+        },
+        onClose: function () {
+          refreshDailyOrder();
+          renderMilitaryUI();
+          announce('已返回模式选择');
+        },
+        onEffectToggle: toggleImperialGlow
+      });
+    }
     setAchievementClearEnabled(true); updateUI(); if (autoLoop && windowRef.requestAnimationFrame) frameId = windowRef.requestAnimationFrame(guardedFrame); return api;
   }
   global.TetrisGame = { createApp: createApp, instance: null };
